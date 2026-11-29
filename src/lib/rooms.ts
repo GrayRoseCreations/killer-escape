@@ -16,10 +16,10 @@ function createPlayer(uid: string, name: string, seatId: string): Player {
     avatar: '',
     isBot: false,
     hand: [],
+    corpsePile: [],
     status: 'ALIVE',
     seatId,
     isHidden: false,
-    trapsCount: 0,
   };
 }
 

@@ -61,7 +61,7 @@ export function FeedbackFooter({ pageView, roomCode, playerName }: {
   return (
     <>
       <footer className="sticky bottom-0 z-30 flex items-center justify-between border-t border-slate-800 bg-slate-950/95 px-4 py-3 backdrop-blur">
-        <span className="text-xs text-slate-500">Killer Escape · GrayRose Creations</span>
+        <span className="text-xs text-slate-500">Killer Escape - GrayRose Creations</span>
         <button onClick={() => setOpen(true)} className="inline-flex items-center gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/20">
           <MessageSquarePlus size={15} /> Feedback
         </button>
@@ -95,7 +95,7 @@ export function FeedbackFooter({ pageView, roomCode, playerName }: {
                 </p>
               )}
               <button disabled={status === 'sending'} className="flex w-full items-center justify-center gap-2 rounded-lg bg-rose-600 px-4 py-3 font-semibold text-white hover:bg-rose-500 disabled:opacity-50">
-                <Send size={16} />{status === 'sending' ? 'Sending…' : 'Send feedback'}
+                <Send size={16} />{status === 'sending' ? 'Sending...' : 'Send feedback'}
               </button>
             </form>
           </section>

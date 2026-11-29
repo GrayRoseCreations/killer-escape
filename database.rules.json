@@ -14,7 +14,7 @@
           ".validate": "newData.numChildren() <= 8",
           "$uid": {
             ".write": "auth != null && auth.uid === $uid && !root.child('rooms').child($roomId).child('publicState').exists() && (!data.exists() || root.child('rooms').child($roomId).child('seats').numChildren() < 8)",
-            ".validate": "newData.hasChildren(['id', 'name', 'avatar', 'isBot', 'hand', 'status', 'seatId', 'isHidden', 'trapsCount']) && newData.numChildren() === 9 && newData.child('id').val() === auth.uid && newData.child('name').isString() && newData.child('name').val().length <= 24 && newData.child('avatar').isString() && newData.child('avatar').val().length <= 200 && newData.child('isBot').val() === false && newData.child('hand').numChildren() === 0 && newData.child('status').val() === 'ALIVE' && newData.child('seatId').isString() && newData.child('isHidden').val() === false && newData.child('trapsCount').val() === 0"
+            ".validate": "newData.hasChildren(['id', 'name', 'avatar', 'isBot', 'hand', 'corpsePile', 'status', 'seatId', 'isHidden']) && newData.numChildren() === 9 && newData.child('id').val() === auth.uid && newData.child('name').isString() && newData.child('name').val().length <= 24 && newData.child('avatar').isString() && newData.child('avatar').val().length <= 200 && newData.child('isBot').val() === false && newData.child('hand').numChildren() === 0 && newData.child('corpsePile').numChildren() === 0 && newData.child('status').val() === 'ALIVE' && newData.child('seatId').isString() && newData.child('isHidden').val() === false"
           }
         },
         "publicState": {
@@ -35,7 +35,7 @@
           ".read": "auth != null && auth.uid === root.child('rooms').child($roomId).child('hostUid').val()",
           "$actionId": {
             ".write": "auth != null && ((!data.exists() && newData.child('playerId').val() === auth.uid) || ( !newData.exists() && auth.uid === root.child('rooms').child($roomId).child('hostUid').val()))",
-            ".validate": "!newData.exists() || (newData.hasChildren(['id', 'playerId', 'type', 'timestamp']) && (newData.child('type').val() === 'PLAY_CARD' || newData.child('type').val() === 'DRAW_CARD' || newData.child('type').val() === 'END_TURN') && newData.child('timestamp').isNumber())"
+            ".validate": "!newData.exists() || (newData.hasChildren(['id', 'playerId', 'type', 'timestamp']) && (newData.child('type').val() === 'END_TURN' || newData.child('type').val() === 'DRAW_CARD' || newData.child('type').val() === 'PLAY_CARD' || newData.child('type').val() === 'PLAY_KEY_PAIR' || newData.child('type').val() === 'RESOLVE_CHOICE') && newData.child('timestamp').isNumber())"
           }
         }
       }

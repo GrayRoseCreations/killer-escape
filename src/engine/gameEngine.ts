@@ -1,8 +1,50 @@
-import { BASE_CARD_DEFINITIONS } from '../data/cardsAndBots';
-import type { Card, GameState, Player, PublicGameState } from '../types/game';
+import { BASE_SAFE_DECK_COUNT, generateDeck, TRAP_HAZARD_COUNT } from '../data/cardsAndBots';
+import type {
+  Card,
+  GameAction,
+  GameActionDraft,
+  GameState,
+  ObjectiveKey,
+  Player,
+  PublicGameState,
+} from '../types/game';
 
-export function shuffleArray<T>(items: T[]): T[] {
-  const shuffled = [...items];
+const STARTING_HAND_SIZE = 3;
+
+function copyState(state: GameState): GameState {
+  return {
+    ...state,
+    players: state.players.map((player) => ({
+      ...player,
+      hand: [...player.hand],
+      corpsePile: [...player.corpsePile],
+    })),
+    drawDeck: [...state.drawDeck],
+    discardPile: [...state.discardPile],
+    removedFromGame: [...state.removedFromGame],
+    objectiveProgress: { ...state.objectiveProgress },
+    pendingChoice: state.pendingChoice
+      ? {
+          ...state.pendingChoice,
+          revealedCards: state.pendingChoice.revealedCards
+            ? [...state.pendingChoice.revealedCards]
+            : undefined,
+          options: state.pendingChoice.options ? [...state.pendingChoice.options] : undefined,
+          corpsePiles: state.pendingChoice.corpsePiles?.map((pile) => ({
+            targetPlayerId: pile.targetPlayerId,
+            cards: [...pile.cards],
+          })),
+        }
+      : null,
+    privateViews: Object.fromEntries(
+      Object.entries(state.privateViews).map(([playerId, cards]) => [playerId, [...cards]]),
+    ),
+    logs: [...state.logs],
+  };
+}
+
+export function shuffle<T>(values: readonly T[]): T[] {
+  const shuffled = [...values];
   for (let index = shuffled.length - 1; index > 0; index -= 1) {
     const swapIndex = Math.floor(Math.random() * (index + 1));
     [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
@@ -10,67 +52,658 @@ export function shuffleArray<T>(items: T[]): T[] {
   return shuffled;
 }
 
-export function generateDeck(numPlayers: number): { drawDeck: Card[]; totalKillers: number } {
-  if (!Number.isInteger(numPlayers) || numPlayers < 4 || numPlayers > 8) {
-    throw new RangeError('Killer Escape supports 4–8 players.');
-  }
-
-  const baseDeck = BASE_CARD_DEFINITIONS.flatMap((definition) =>
-    Array.from({ length: definition.countInBaseDeck }, (_, index) => ({
-      id: `card_${definition.type}_${index + 1}`,
-      type: definition.type,
-      name: definition.name,
-      description: definition.description,
-    })),
-  );
-  return { drawDeck: shuffleArray(baseDeck), totalKillers: numPlayers - 1 };
+function createHazard(type: 'KILLER' | 'HAZARD_TRAP', id: string): Card {
+  return type === 'KILLER'
+    ? {
+        id,
+        type,
+        name: 'Killer',
+        category: 'HAZARD',
+        description: 'Eliminates a survivor unless blocked by a Random Heavy Object.',
+      }
+    : {
+        id,
+        type,
+        name: 'Trap',
+        category: 'HAZARD',
+        description: 'Force the drawing player to discard one random card.',
+      };
 }
 
 export function createInitialGameState(roomId: string, players: Player[]): GameState {
   if (players.length < 4 || players.length > 8) {
-    throw new RangeError('A match requires 4–8 players.');
+    throw new RangeError('A match requires 4-8 players.');
   }
   if (new Set(players.map((player) => player.id)).size !== players.length) {
     throw new Error('Each player must have a unique ID.');
   }
 
-  const { drawDeck: baseDeck, totalKillers } = generateDeck(players.length);
-  let nextCardIndex = 0;
-  const dealtPlayers = players.map((player) => {
-    const hand = baseDeck.slice(nextCardIndex, nextCardIndex + 3);
-    nextCardIndex += 3;
-    return {
-      ...player,
-      hand,
-      status: 'ALIVE' as const,
-      trapsCount: 0,
-      isHidden: false,
-    };
-  });
-  const killers: Card[] = Array.from({ length: totalKillers }, (_, index) => ({
-    id: `killer_${index + 1}`,
-    type: 'KILLER',
-    name: 'The Killer',
-    description: 'Eliminates the player who draws it unless they are hiding.',
+  const safeDeck = shuffle(generateDeck());
+  if (safeDeck.length !== BASE_SAFE_DECK_COUNT) {
+    throw new Error('The approved safe-card roster must contain exactly 71 cards.');
+  }
+  const dealtPlayers = players.map((player): Player => ({
+    ...player,
+    hand: safeDeck.splice(0, STARTING_HAND_SIZE),
+    corpsePile: [],
+    status: 'ALIVE',
+    isHidden: false,
   }));
+  const hazards = [
+    ...Array.from({ length: players.length }, (_, index) =>
+      createHazard('KILLER', `killer_${index + 1}`),
+    ),
+    ...Array.from({ length: TRAP_HAZARD_COUNT }, (_, index) =>
+      createHazard('HAZARD_TRAP', `trap_${index + 1}`),
+    ),
+  ];
 
   return {
     roomId,
     status: 'PLAYING',
     players: dealtPlayers,
     currentTurnIndex: 0,
-    drawDeck: shuffleArray([...baseDeck.slice(nextCardIndex), ...killers]),
-    discardPile: [],
-    objectivesCompleted: 0,
-    maxObjectives: 6,
-    finalRoundCounter: null,
     turnTimer: 30,
-    winner: null,
-    logs: ['Match started. Find a key pair, complete the objectives, or survive.'],
-    rhoBlockedPlayerId: null,
-    peekedCards: null,
-    revealedHands: null,
+    drawDeck: shuffle([...safeDeck, ...hazards]),
+    discardPile: [],
+    removedFromGame: [],
+    turnDirection: 1,
+    forcedNextPlayerId: null,
+    objectiveProgress: { TRAP: 0, RADIO: 0, CAR: 0 },
+    finalRoundCounter: null,
+    pendingChoice: null,
+    privateViews: {},
+    logs: ['Three safe cards were dealt to each player. Hazards were added afterward.'],
+    winnerTeam: null,
   };
+}
+
+function endMatch(state: GameState): GameState {
+  state.status = 'ENDED';
+  state.pendingChoice = null;
+  state.winnerTeam = state.players.some((player) => player.status === 'ESCAPED')
+    ? 'SURVIVORS'
+    : 'KILLER';
+  state.logs.push(state.winnerTeam === 'SURVIVORS' ? 'The survivors escaped.' : 'The Killer wins.');
+  return state;
+}
+
+export function advanceTurn(state: GameState): GameState {
+  if (state.status !== 'PLAYING' || state.players.length === 0 || state.pendingChoice) return state;
+
+  const next = copyState(state);
+  const currentPlayer = next.players[next.currentTurnIndex];
+  if (next.finalRoundCounter !== null && currentPlayer) {
+    if (currentPlayer.status === 'ALIVE') {
+      currentPlayer.status = 'ESCAPED';
+      next.logs.push(`${currentPlayer.name} survived the final round and escaped.`);
+    }
+    if (currentPlayer.status !== 'ESCAPED') {
+      next.finalRoundCounter = Math.max(0, next.finalRoundCounter - 1);
+    } else if (currentPlayer.status === 'ALIVE') {
+      next.finalRoundCounter = Math.max(0, next.finalRoundCounter - 1);
+    }
+  }
+
+  const alivePlayers = next.players.filter((player) => player.status === 'ALIVE');
+  if (alivePlayers.length === 0 || next.finalRoundCounter === 0) {
+    next.players.forEach((player) => {
+      if (player.status === 'ALIVE') player.status = 'ESCAPED';
+    });
+    return endMatch(next);
+  }
+
+  let nextIndex = -1;
+  const forcedIndex = next.forcedNextPlayerId
+    ? next.players.findIndex(
+        (player) => player.id === next.forcedNextPlayerId && player.status === 'ALIVE',
+      )
+    : -1;
+  if (forcedIndex >= 0) {
+    nextIndex = forcedIndex;
+  } else {
+    for (let offset = 1; offset <= next.players.length; offset += 1) {
+      const index =
+        (next.currentTurnIndex + offset * next.turnDirection + next.players.length * 2) %
+        next.players.length;
+      if (next.players[index].status === 'ALIVE') {
+        nextIndex = index;
+        break;
+      }
+    }
+  }
+  next.forcedNextPlayerId = null;
+  if (nextIndex < 0) return endMatch(next);
+
+  next.currentTurnIndex = nextIndex;
+  next.turnTimer = 30;
+  next.players[nextIndex].isHidden = false;
+  next.logs.push(`${next.players[nextIndex].name}'s turn.`);
+  return next;
+}
+
+export function ensureDrawDeckAvailable(state: GameState): void {
+  if (state.drawDeck.length !== 0 || state.discardPile.length === 0) return;
+  const shuffledDiscard = shuffle(state.discardPile);
+  const takeCount = Math.ceil(shuffledDiscard.length / 2);
+  state.drawDeck = shuffledDiscard.splice(0, takeCount);
+  state.discardPile = shuffledDiscard;
+  state.logs.push(`The empty draw deck was replenished with ${takeCount} shuffled discard cards.`);
+}
+
+function returnCardToDeck(state: GameState, card: Card, shuffleDeck: boolean): void {
+  state.drawDeck.push(card);
+  if (shuffleDeck) state.drawDeck = shuffle(state.drawDeck);
+}
+
+function eliminatePlayer(state: GameState, player: Player, killer: Card): void {
+  player.status = 'ELIMINATED';
+  player.corpsePile = [...player.hand];
+  player.hand = [];
+  state.removedFromGame.push(killer);
+  state.logs.push(`${player.name} was eliminated by the Killer.`);
+}
+
+function discardRandomCard(state: GameState, player: Player): void {
+  if (player.hand.length === 0) return;
+  const index = Math.floor(Math.random() * player.hand.length);
+  const [discarded] = player.hand.splice(index, 1);
+  state.discardPile.push(discarded);
+  state.logs.push(`${player.name} discarded a random card to the Trap.`);
+}
+
+function resolveKiller(
+  state: GameState,
+  player: Player,
+  killer: Card,
+): 'BLOCKED' | 'ELIMINATED' {
+  const rhoIndex = player.hand.findIndex((card) => card.type === 'RHO');
+  if (rhoIndex < 0) {
+    eliminatePlayer(state, player, killer);
+    return 'ELIMINATED';
+  }
+  const [rho] = player.hand.splice(rhoIndex, 1);
+  state.discardPile.push(rho);
+  const putOnBottom = state.objectiveProgress.RADIO >= 4;
+  returnCardToDeck(state, killer, !putOnBottom);
+  state.logs.push(
+    putOnBottom
+      ? `${player.name}'s RHO blocked the Killer; Radio 4/6 placed it on the deck bottom.`
+      : `${player.name}'s RHO blocked the Killer; it was shuffled into the draw deck.`,
+  );
+  return 'BLOCKED';
+}
+
+function resolveTrap(
+  state: GameState,
+  player: Player,
+  trap: Card,
+  heldTraps: Card[],
+): void {
+  if (state.objectiveProgress.TRAP >= 4) {
+    state.removedFromGame.push(trap);
+  } else {
+    heldTraps.push(trap);
+  }
+  discardRandomCard(state, player);
+}
+
+function returnHeldTraps(state: GameState, heldTraps: Card[]): void {
+  if (heldTraps.length === 0) return;
+  state.drawDeck = shuffle([...state.drawDeck, ...heldTraps]);
+}
+
+function escapeAfterObjective(state: GameState, player: Player): void {
+  if (player.status !== 'ALIVE') return;
+  state.discardPile.push(...player.hand);
+  player.hand = [];
+  player.status = 'ESCAPED';
+  state.finalRoundCounter = Math.max(0, (state.finalRoundCounter ?? 1) - 1);
+  state.logs.push(`${player.name} completed the group objective and escaped to spectate.`);
+}
+
+function finishAction(state: GameState, playerId: string, completedObjective = false): GameState {
+  const player = state.players.find((candidate) => candidate.id === playerId);
+  if (completedObjective && player) {
+    if (player.status === 'ALIVE') {
+      escapeAfterObjective(state, player);
+    } else {
+      state.finalRoundCounter = Math.max(0, (state.finalRoundCounter ?? 1) - 1);
+    }
+  }
+  return advanceTurn(state);
+}
+
+function resolveExplore(
+  state: GameState,
+  player: Player,
+  completedObjective = false,
+  drawCount: 1 | 2 = 2,
+): GameState {
+  const revealed: Card[] = [];
+  while (revealed.length < drawCount) {
+    ensureDrawDeckAvailable(state);
+    if (state.drawDeck.length === 0) break;
+    revealed.push(state.drawDeck.shift()!);
+  }
+
+  if (revealed.length === 2 && revealed.every((card) => card.type !== 'KILLER' && card.type !== 'HAZARD_TRAP')) {
+    state.pendingChoice = {
+      playerId: player.id,
+      sourceCardType: 'EXPLORE',
+      kind: 'EXPLORE',
+      revealedCards: revealed,
+      completedObjective,
+    };
+    return state;
+  }
+
+  const traps = revealed.filter((card) => card.type === 'HAZARD_TRAP');
+  const killers = revealed.filter((card) => card.type === 'KILLER');
+  const safeCards = revealed.filter((card) => card.type !== 'KILLER' && card.type !== 'HAZARD_TRAP');
+  const heldTraps: Card[] = [];
+
+  if (traps.length > 0) {
+    [...killers, ...safeCards].forEach((card) => state.drawDeck.push(card));
+    if (killers.length > 0 || safeCards.length > 0) state.drawDeck = shuffle(state.drawDeck);
+    heldTraps.push(...traps.slice(1));
+    resolveTrap(state, player, traps[0], heldTraps);
+    if (traps.length > 1) {
+      let followUps = 2;
+      while (followUps > 0 && player.status === 'ALIVE') {
+        ensureDrawDeckAvailable(state);
+        if (state.drawDeck.length === 0) break;
+        const card = state.drawDeck.shift()!;
+        followUps -= 1;
+        if (card.type === 'KILLER') {
+          if (resolveKiller(state, player, card) === 'ELIMINATED') break;
+          break;
+        }
+        if (card.type === 'HAZARD_TRAP') {
+          resolveTrap(state, player, card, heldTraps);
+          followUps += 2;
+        } else {
+          player.hand.push(card);
+        }
+      }
+    }
+    returnHeldTraps(state, heldTraps);
+    return finishAction(state, player.id, completedObjective);
+  }
+
+  if (killers.length > 0 && traps.length === 0 && safeCards.length > 0) {
+    player.hand.push(safeCards[0]);
+    killers.forEach((killer) => returnCardToDeck(state, killer, false));
+    state.drawDeck = shuffle(state.drawDeck);
+    state.logs.push('Explore found a safe card and a Killer; the safe card was kept.');
+    return finishAction(state, player.id, completedObjective);
+  }
+
+  if (killers.length > 0) {
+    killers.slice(1).forEach((killer) => state.drawDeck.push(killer));
+    if (killers.length > 1) state.drawDeck = shuffle(state.drawDeck);
+    const result = resolveKiller(state, player, killers[0]);
+    if (result === 'ELIMINATED') {
+      return finishAction(state, player.id, completedObjective);
+    }
+    state.drawDeck = shuffle(state.drawDeck);
+    return finishAction(state, player.id, completedObjective);
+  }
+
+  if (safeCards.length > 0) player.hand.push(...safeCards);
+  return finishAction(state, player.id, completedObjective);
+}
+
+function startInformationChoice(
+  state: GameState,
+  player: Player,
+  cardType: 'FLASHLIGHT' | 'FLOODLIGHT',
+): GameState {
+  state.pendingChoice = {
+    playerId: player.id,
+    sourceCardType: cardType,
+    kind: cardType,
+  };
+  return state;
+}
+
+export function playSingleCard(
+  state: GameState,
+  playerId: string,
+  cardId: string,
+  targetPlayerId?: string,
+): GameState {
+  if (
+    state.status !== 'PLAYING' ||
+    state.pendingChoice ||
+    state.players[state.currentTurnIndex]?.id !== playerId
+  ) return state;
+  const next = copyState(state);
+  const player = next.players.find((candidate) => candidate.id === playerId);
+  const cardIndex = player?.hand.findIndex((candidate) => candidate.id === cardId) ?? -1;
+  if (!player || player.status !== 'ALIVE' || cardIndex < 0) return state;
+
+  const [card] = player.hand.splice(cardIndex, 1);
+  if (card.type === 'RHO' || card.type === 'KILLER' || card.type === 'HAZARD_TRAP') return state;
+
+  if (card.category === 'OBJECTIVE_GROUP') {
+    next.discardPile.push(card);
+    const objective: ObjectiveKey =
+      card.type === 'OBJECTIVE_RADIO' ? 'RADIO' : card.type === 'OBJECTIVE_CAR' ? 'CAR' : 'TRAP';
+    next.objectiveProgress[objective] = Math.min(6, next.objectiveProgress[objective] + 1);
+    const completedObjective =
+      next.objectiveProgress[objective] === 6 && next.finalRoundCounter === null;
+    if (completedObjective) {
+      next.finalRoundCounter = next.players.filter((candidate) => candidate.status === 'ALIVE').length;
+      next.logs.push(`${objective} objective reached 6/6. The final round has begun.`);
+    }
+    next.logs.push(`${player.name} advanced ${objective} to ${next.objectiveProgress[objective]}/6.`);
+    const carBonusDraw = objective === 'CAR' && next.objectiveProgress.CAR >= 4;
+    return resolveExplore(next, player, completedObjective, carBonusDraw ? 2 : 1);
+  }
+
+  switch (card.type) {
+    case 'FLASHLIGHT':
+    case 'FLOODLIGHT':
+      next.discardPile.push(card);
+      next.logs.push(`${player.name} played ${card.name}.`);
+      return startInformationChoice(next, player, card.type);
+    case 'EXPLORE':
+      next.discardPile.push(card);
+      next.logs.push(`${player.name} played Explore.`);
+      return resolveExplore(next, player);
+    case 'HIDE':
+      next.discardPile.push(card);
+      player.isHidden = true;
+      next.logs.push(`${player.name} is hidden until their next turn.`);
+      return finishAction(next, playerId);
+    case 'RUN':
+      next.discardPile.push(card);
+      next.turnDirection = next.turnDirection === 1 ? -1 : 1;
+      next.logs.push(`${player.name} reversed the turn direction.`);
+      return finishAction(next, playerId);
+    case 'YOU_GO_FIRST': {
+      const target = next.players.find(
+        (candidate) =>
+          candidate.id === targetPlayerId &&
+          candidate.status === 'ALIVE' &&
+          !candidate.isHidden &&
+          candidate.id !== playerId,
+      );
+      if (!target) return state;
+      next.discardPile.push(card);
+      next.forcedNextPlayerId = target.id;
+      next.logs.push(`${player.name} sent ${target.name} to take the next turn.`);
+      return finishAction(next, playerId);
+    }
+    case 'STEAL': {
+      const target = next.players.find(
+        (candidate) =>
+          candidate.id === targetPlayerId &&
+          candidate.status === 'ALIVE' &&
+          !candidate.isHidden &&
+          candidate.id !== playerId &&
+          candidate.hand.length > 0,
+      );
+      if (!target) return state;
+      next.discardPile.push(card);
+      const stolenIndex = Math.floor(Math.random() * target.hand.length);
+      player.hand.push(target.hand.splice(stolenIndex, 1)[0]);
+      next.logs.push(`${player.name} stole a random card from ${target.name}.`);
+      return finishAction(next, playerId);
+    }
+    case 'SEARCH_DEAD': {
+      const availableCorpses = next.players.filter(
+        (candidate) => candidate.status === 'ELIMINATED' && candidate.corpsePile.length > 0,
+      );
+      if (availableCorpses.length === 0) return state;
+      next.discardPile.push(card);
+      next.pendingChoice = {
+        playerId,
+        sourceCardType: 'SEARCH_DEAD',
+        kind: 'SEARCH_DEAD',
+        corpsePiles: availableCorpses.map((candidate) => ({
+            targetPlayerId: candidate.id,
+            cards: [...candidate.corpsePile],
+        })),
+      };
+      return next;
+    }
+    case 'SALVAGE': {
+      next.discardPile.push(card);
+      next.discardPile = shuffle(next.discardPile);
+      const options = next.discardPile.splice(0, Math.min(5, next.discardPile.length));
+      next.pendingChoice = {
+        playerId,
+        sourceCardType: 'SALVAGE',
+        kind: 'SALVAGE',
+        options,
+      };
+      return next;
+    }
+    default:
+      return state;
+  }
+}
+
+export function drawCardForPlayer(state: GameState, playerId: string): GameState {
+  if (
+    state.status !== 'PLAYING' ||
+    state.pendingChoice ||
+    state.players[state.currentTurnIndex]?.id !== playerId
+  ) return state;
+  const next = copyState(state);
+  const player = next.players.find((candidate) => candidate.id === playerId);
+  if (!player || player.status !== 'ALIVE') return state;
+  ensureDrawDeckAvailable(next);
+  const card = next.drawDeck.shift();
+  if (!card) {
+    next.logs.push('No cards remain in either deck.');
+    return finishAction(next, playerId);
+  }
+
+  if (card.type === 'KILLER') {
+    resolveKiller(next, player, card);
+  } else if (card.type === 'HAZARD_TRAP') {
+    const heldTraps: Card[] = [];
+    resolveTrap(next, player, card, heldTraps);
+    returnHeldTraps(next, heldTraps);
+  } else {
+    player.hand.push(card);
+    next.logs.push(`${player.name} drew a card.`);
+  }
+  return finishAction(next, playerId);
+}
+
+export function playSkeletonKeyPairEscape(
+  state: GameState,
+  playerId: string,
+  cardIdA: string,
+  cardIdB: string,
+): GameState {
+  if (
+    state.status !== 'PLAYING' ||
+    state.pendingChoice ||
+    state.players[state.currentTurnIndex]?.id !== playerId
+  ) return state;
+  const next = copyState(state);
+  const player = next.players.find((candidate) => candidate.id === playerId);
+  if (!player || player.status !== 'ALIVE' || cardIdA === cardIdB) return state;
+  const cardA = player.hand.find((card) => card.id === cardIdA);
+  const cardB = player.hand.find((card) => card.id === cardIdB);
+  if (
+    !cardA ||
+    !cardB ||
+    !cardA.keyPairId ||
+    cardA.keyPairId !== cardB.keyPairId ||
+    cardA.keyHalf === cardB.keyHalf
+  ) return state;
+
+  player.hand = player.hand.filter((card) => card.id !== cardIdA && card.id !== cardIdB);
+  next.removedFromGame.push(cardA, cardB);
+  const heldTraps: Card[] = [];
+  let drawsRemaining = 2;
+  while (drawsRemaining > 0 && player.status === 'ALIVE') {
+    ensureDrawDeckAvailable(next);
+    if (next.drawDeck.length === 0) break;
+    const drawn = next.drawDeck.shift()!;
+    drawsRemaining -= 1;
+    if (drawn.type === 'KILLER') {
+      resolveKiller(next, player, drawn);
+      if (player.status !== 'ALIVE') break;
+    } else if (drawn.type === 'HAZARD_TRAP') {
+      resolveTrap(next, player, drawn, heldTraps);
+      drawsRemaining += 2;
+    } else {
+      player.hand.push(drawn);
+    }
+  }
+  returnHeldTraps(next, heldTraps);
+  if (player.status === 'ALIVE') {
+    next.discardPile.push(...player.hand);
+    player.hand = [];
+    player.status = 'ESCAPED';
+    next.logs.push(`${player.name} survived the Skeleton Key gauntlet and escaped alone.`);
+  }
+  return advanceTurn(next);
+}
+
+export function resolvePendingChoice(
+  state: GameState,
+  playerId: string,
+  payload: NonNullable<GameAction['payload']>,
+): GameState {
+  const pending = state.pendingChoice;
+  if (!pending || pending.playerId !== playerId || state.players[state.currentTurnIndex]?.id !== playerId) {
+    return state;
+  }
+  const next = copyState(state);
+  const choice = next.pendingChoice!;
+  const player = next.players.find((candidate) => candidate.id === playerId);
+  if (!player) return state;
+
+  if (choice.kind === 'EXPLORE') {
+    const selected = choice.revealedCards?.find((card) => card.id === payload.selectedCardId);
+    if (!selected || !choice.revealedCards) return state;
+    player.hand.push(selected);
+    choice.revealedCards
+      .filter((card) => card.id !== selected.id)
+      .forEach((card) => next.drawDeck.push(card));
+    next.drawDeck = shuffle(next.drawDeck);
+    next.pendingChoice = null;
+    next.logs.push(`${player.name} kept one card from Explore.`);
+    return finishAction(next, playerId, choice.completedObjective);
+  }
+
+  if (choice.kind === 'FLASHLIGHT' || choice.kind === 'FLOODLIGHT') {
+    if (payload.choice === 'VIEW_CORPSE') {
+      const target = next.players.find(
+        (candidate) => candidate.id === payload.targetPlayerId && candidate.status === 'ELIMINATED',
+      );
+      if (!target) return state;
+      next.privateViews[playerId] = [...target.corpsePile];
+    } else if (payload.choice === 'VIEW_DISCARD') {
+      next.privateViews[playerId] = next.discardPile.slice(-5).reverse();
+    } else if (payload.choice === 'VIEW_DECK') {
+      const take = choice.kind === 'FLASHLIGHT' ? 3 : 4;
+      if (choice.kind === 'FLOODLIGHT') {
+        const cards = next.drawDeck.splice(0, take);
+        next.pendingChoice = {
+          ...choice,
+          kind: 'FLOODLIGHT_REORDER',
+          revealedCards: cards,
+        };
+        next.privateViews[playerId] = [...cards];
+        return next;
+      }
+      next.privateViews[playerId] = next.drawDeck.slice(0, take);
+    } else {
+      return state;
+    }
+    next.pendingChoice = null;
+    return finishAction(next, playerId);
+  }
+
+  if (choice.kind === 'FLOODLIGHT_REORDER') {
+    const cards = choice.revealedCards ?? [];
+    const buryIds = new Set(payload.buryCardIds ?? []);
+    const ordered = (payload.topCardIds ?? [])
+      .map((id) => cards.find((card) => card.id === id))
+      .filter((card): card is Card => Boolean(card) && !buryIds.has(card.id));
+    cards.forEach((card) => {
+      if (!buryIds.has(card.id) && !ordered.some((item) => item.id === card.id)) ordered.push(card);
+    });
+    const buried = cards.filter((card) => buryIds.has(card.id));
+    next.drawDeck = [...ordered, ...next.drawDeck, ...buried];
+    next.pendingChoice = null;
+    next.privateViews[playerId] = [];
+    return finishAction(next, playerId);
+  }
+
+  if (choice.kind === 'SEARCH_DEAD') {
+    const target = next.players.find(
+      (candidate) => candidate.id === payload.targetPlayerId && candidate.status === 'ELIMINATED',
+    );
+    const selected = target?.corpsePile.find((card) => card.id === payload.selectedCardId);
+    if (!target || !selected) return state;
+    player.hand.push(selected);
+    next.discardPile.push(...target.corpsePile.filter((card) => card.id !== selected.id));
+    target.corpsePile = [];
+    next.pendingChoice = null;
+    return finishAction(next, playerId);
+  }
+
+  if (choice.kind === 'SALVAGE') {
+    const selected = choice.options?.find((card) => card.id === payload.selectedCardId);
+    if (!selected || !choice.options) return state;
+    player.hand.push(selected);
+    next.drawDeck = shuffle([
+      ...next.drawDeck,
+      ...choice.options.filter((card) => card.id !== selected.id),
+    ]);
+    next.pendingChoice = null;
+    return finishAction(next, playerId);
+  }
+  return state;
+}
+
+export function applyGameAction(state: GameState, action: GameActionDraft): GameState {
+  if (action.type === 'RESOLVE_CHOICE') {
+    return resolvePendingChoice(state, action.playerId, action.payload ?? {});
+  }
+  if (action.type === 'DRAW_CARD') return drawCardForPlayer(state, action.playerId);
+  if (action.type === 'PLAY_CARD' && action.payload?.cardId) {
+    return playSingleCard(state, action.playerId, action.payload.cardId, action.payload.targetPlayerId);
+  }
+  if (action.type === 'PLAY_KEY_PAIR' && action.payload?.cardIdA && action.payload.cardIdB) {
+    return playSkeletonKeyPairEscape(
+      state,
+      action.playerId,
+      action.payload.cardIdA,
+      action.payload.cardIdB,
+    );
+  }
+  if (action.type === 'END_TURN' && state.players[state.currentTurnIndex]?.id === action.playerId) {
+    return advanceTurn(state);
+  }
+  return state;
+}
+
+export function processTurnTimeout(state: GameState): GameState {
+  const pending = state.pendingChoice;
+  if (!pending) return advanceTurn(state);
+  const next = copyState(state);
+  const timeoutChoice = next.pendingChoice!;
+  if (timeoutChoice.kind === 'EXPLORE') {
+    next.drawDeck = shuffle([...next.drawDeck, ...(timeoutChoice.revealedCards ?? [])]);
+  } else if (timeoutChoice.kind === 'FLOODLIGHT_REORDER') {
+    next.drawDeck = [...(timeoutChoice.revealedCards ?? []), ...next.drawDeck];
+  } else if (timeoutChoice.kind === 'SALVAGE') {
+    next.drawDeck = shuffle([...next.drawDeck, ...(timeoutChoice.options ?? [])]);
+  }
+  next.pendingChoice = null;
+  next.privateViews[timeoutChoice.playerId] = [];
+  return finishAction(next, timeoutChoice.playerId, timeoutChoice.completedObjective);
 }
 
 export function sanitizeStateForSeat(state: GameState, seatPlayerId: string): GameState {
@@ -83,392 +716,48 @@ export function sanitizeStateForSeat(state: GameState, seatPlayerId: string): Ga
             ...player,
             hand: player.hand.map((_card, index) => ({
               id: `masked_${player.id}_${index}`,
-              type: 'HIDE' as const,
+                type: 'HIDE' as const,
               name: 'Hidden Card',
+                category: 'EVASION' as const,
               description: 'Card contents are private.',
             })),
           },
     ),
-    drawDeck: state.drawDeck.map((card, index) => ({
-      ...card,
+    drawDeck: state.drawDeck.map((_card, index) => ({
       id: `masked_deck_${index}`,
-      type: 'HIDE' as const,
-      name: 'Unknown Card',
+      type: 'HIDE',
+      name: 'Masked Card',
+      category: 'EVASION',
       description: 'Deck contents are private.',
     })),
-    peekedCards:
-      state.peekedCards?.playerId === seatPlayerId ? state.peekedCards : null,
-    revealedHands: state.revealedHands,
+    pendingChoice:
+      state.pendingChoice?.playerId === seatPlayerId ? state.pendingChoice : null,
+    privateViews: state.privateViews[seatPlayerId]
+      ? { [seatPlayerId]: [...state.privateViews[seatPlayerId]] }
+      : {},
   };
 }
 
 export function toPublicState(state: GameState): PublicGameState {
-  const { drawDeck, players, peekedCards, ...publicDetails } = state;
-  void peekedCards;
+  const players = state.players;
   return {
-    ...publicDetails,
-    drawDeckCount: drawDeck.length,
-    players: players.map(({ hand, ...player }) => ({
+    roomId: state.roomId,
+    status: state.status,
+    currentTurnIndex: state.currentTurnIndex,
+    turnTimer: state.turnTimer,
+    discardPile: [...state.discardPile],
+    removedFromGame: [...state.removedFromGame],
+    turnDirection: state.turnDirection,
+    forcedNextPlayerId: state.forcedNextPlayerId,
+    objectiveProgress: { ...state.objectiveProgress },
+    finalRoundCounter: state.finalRoundCounter,
+    logs: [...state.logs],
+    winnerTeam: state.winnerTeam,
+    drawDeckCount: state.drawDeck.length,
+    players: players.map(({ hand, corpsePile, ...player }) => ({
       ...player,
       handCount: hand.length,
+      corpseCount: corpsePile.length,
     })),
   };
-}
-
-export function recycleEscapedPlayerHand(state: GameState, player: Player): GameState {
-  const traps = player.hand.filter((card) => card.type === 'TRAP');
-  const otherCards = player.hand.filter((card) => card.type !== 'TRAP');
-  return {
-    ...state,
-    drawDeck: traps.length ? shuffleArray([...state.drawDeck, ...traps]) : state.drawDeck,
-    discardPile: [...state.discardPile, ...otherCards],
-    players: state.players.map((current) =>
-      current.id === player.id ? { ...current, hand: [] } : current,
-    ),
-  };
-}
-
-function nextAliveIndex(players: Player[], fromIndex: number): number {
-  for (let step = 1; step <= players.length; step += 1) {
-    const index = (fromIndex + step) % players.length;
-    if (players[index].status === 'ALIVE') return index;
-  }
-  return fromIndex;
-}
-
-export function removePlayerFromTurnOrder(
-  state: GameState,
-  targetPlayerId: string,
-): { newState: GameState; nextTurnIndex: number } {
-  const targetIndex = state.players.findIndex((player) => player.id === targetPlayerId);
-  if (targetIndex === -1) return { newState: state, nextTurnIndex: state.currentTurnIndex };
-  const nextTurnIndex = nextAliveIndex(state.players, targetIndex);
-  return { newState: state, nextTurnIndex };
-}
-
-export function checkMatchEndConditions(state: GameState): GameState {
-  if (state.status === 'ENDED') return state;
-  const alivePlayers = state.players.filter((player) => player.status === 'ALIVE');
-  const escapedPlayers = state.players.filter((player) => player.status === 'ESCAPED');
-
-  if (alivePlayers.length === 0) {
-    const escaped = escapedPlayers.length > 0;
-    return {
-      ...state,
-      status: 'ENDED',
-      winner: escaped ? 'ESCAPED_PLAYERS' : 'KILLER',
-      logs: [...state.logs, escaped ? 'The escaped survivors win!' : 'All players were eliminated. The Killer wins!'],
-    };
-  }
-  if (state.finalRoundCounter !== null && state.finalRoundCounter <= 0) {
-    return {
-      ...state,
-      status: 'ENDED',
-      winner: 'ESCAPED_PLAYERS',
-      logs: [...state.logs, 'Final round complete. Remaining survivors escape!'],
-    };
-  }
-  if (alivePlayers.length === 1 && state.players.length > 1) {
-    return {
-      ...state,
-      status: 'ENDED',
-      winner: alivePlayers[0].name,
-      logs: [...state.logs, `${alivePlayers[0].name} is the sole survivor!`],
-    };
-  }
-  return state;
-}
-
-export function advanceTurn(state: GameState): GameState {
-  const checked = checkMatchEndConditions(state);
-  if (checked.status === 'ENDED' || checked.players.length === 0) return checked;
-
-  let currentTurnIndex = nextAliveIndex(checked.players, checked.currentTurnIndex);
-  let rhoBlockedPlayerId = checked.rhoBlockedPlayerId;
-  let logs = checked.logs;
-  if (checked.players[currentTurnIndex]?.id === rhoBlockedPlayerId) {
-    logs = [...logs, `${checked.players[currentTurnIndex].name} skips their turn.`];
-    rhoBlockedPlayerId = null;
-    currentTurnIndex = nextAliveIndex(checked.players, currentTurnIndex);
-  }
-  const players = checked.players.map((player, index) =>
-    index === currentTurnIndex ? { ...player, isHidden: false } : player,
-  );
-  const finalRoundCounter =
-    checked.finalRoundCounter === null
-      ? null
-      : Math.max(0, checked.finalRoundCounter - 1);
-  return checkMatchEndConditions({
-    ...checked,
-    players,
-    currentTurnIndex,
-    finalRoundCounter,
-    rhoBlockedPlayerId,
-    peekedCards: null,
-    revealedHands: null,
-    turnTimer: 30,
-    logs,
-  });
-}
-
-export function drawCardForPlayer(state: GameState, playerId: string): GameState {
-  if (state.status !== 'PLAYING') return state;
-  const playerIndex = state.players.findIndex((player) => player.id === playerId);
-  if (playerIndex !== state.currentTurnIndex) return state;
-  const player = state.players[playerIndex];
-  if (player.status !== 'ALIVE') return state;
-
-  let readyState = state;
-  if (readyState.drawDeck.length === 0 && readyState.discardPile.length > 0) {
-    readyState = {
-      ...readyState,
-      drawDeck: shuffleArray(readyState.discardPile),
-      discardPile: [],
-      logs: [...readyState.logs, 'The draw deck was depleted and the discard pile was shuffled.'],
-    };
-  }
-  const drawnCard = readyState.drawDeck[0];
-  if (!drawnCard) {
-    return advanceTurn({
-      ...readyState,
-      logs: [...readyState.logs, `${player.name} had no card to draw.`],
-    });
-  }
-
-  const drawDeck = readyState.drawDeck.slice(1);
-  if (drawnCard.type === 'KILLER') {
-    if (player.isHidden) {
-      return advanceTurn({
-        ...readyState,
-        drawDeck,
-        discardPile: [...readyState.discardPile, drawnCard],
-        players: readyState.players.map((current) =>
-          current.id === playerId ? { ...current, isHidden: false } : current,
-        ),
-        logs: [...readyState.logs, `${player.name} hid from the Killer. The Killer retreats.`],
-      });
-    }
-    return advanceTurn({
-      ...readyState,
-      drawDeck,
-      discardPile: [...readyState.discardPile, ...player.hand, drawnCard],
-      players: readyState.players.map((current) =>
-        current.id === playerId
-          ? { ...current, status: 'ELIMINATED' as const, hand: [], trapsCount: 0 }
-          : current,
-      ),
-      logs: [...readyState.logs, `${player.name} drew the Killer and was eliminated.`],
-    });
-  }
-
-  return advanceTurn({
-    ...readyState,
-    drawDeck,
-    players: readyState.players.map((current) =>
-      current.id === playerId
-        ? { ...current, hand: [...current.hand, drawnCard] }
-        : current,
-    ),
-    logs: [...readyState.logs, `${player.name} drew a card.`],
-  });
-}
-
-export function playSingleCard(
-  state: GameState,
-  playerId: string,
-  cardId: string,
-  targetPlayerId?: string,
-  targetCardId?: string,
-): GameState {
-  if (state.status !== 'PLAYING' || state.players[state.currentTurnIndex]?.id !== playerId) return state;
-  const player = state.players.find((current) => current.id === playerId);
-  const card = player?.hand.find((current) => current.id === cardId);
-  if (!player || player.status !== 'ALIVE' || !card || card.type === 'KILLER' || card.type === 'KEY_A' || card.type === 'KEY_B' || card.type === 'SKELETON_KEY') return state;
-  if (state.rhoBlockedPlayerId === playerId) return state;
-
-  const target = targetPlayerId
-    ? state.players.find((current) => current.id === targetPlayerId)
-    : undefined;
-  const otherTargetRequired = ['TRAP', 'FLOODLIGHT', 'SEARCH_THE_DEAD'].includes(card.type);
-  if (otherTargetRequired && (!target || target.id === playerId || target.status === 'ELIMINATED')) return state;
-  if (card.type === 'TRAP' && target?.status !== 'ALIVE') return state;
-  if (card.type === 'HEAL' && targetPlayerId && !target) return state;
-  if (card.type === 'SALVAGE' && targetCardId && !state.discardPile.some((item) => item.id === targetCardId)) return state;
-
-  let players = state.players.map((current) =>
-    current.id === playerId
-      ? { ...current, hand: current.hand.filter((held) => held.id !== cardId) }
-      : current,
-  );
-  let discardPile = [...state.discardPile, card];
-  let objectivesCompleted = state.objectivesCompleted;
-  let finalRoundCounter = state.finalRoundCounter;
-  let rhoBlockedPlayerId = state.rhoBlockedPlayerId;
-  let peekedCards: GameState['peekedCards'] = null;
-  let revealedHands: GameState['revealedHands'] = null;
-  const logs = [...state.logs];
-
-  switch (card.type) {
-    case 'HIDE':
-      players = players.map((current) =>
-        current.id === playerId ? { ...current, isHidden: true } : current,
-      );
-      logs.push(`${player.name} is hiding.`);
-      break;
-    case 'OBJECTIVE':
-      objectivesCompleted += 1;
-      logs.push(`${player.name} completed an objective (${objectivesCompleted}/${state.maxObjectives}).`);
-      if (objectivesCompleted >= state.maxObjectives && finalRoundCounter === null) {
-        finalRoundCounter = players.filter((current) => current.status === 'ALIVE').length;
-        logs.push('All objectives are complete. The final round has begun!');
-      }
-      break;
-    case 'TRAP': {
-      if (target?.isHidden) {
-        logs.push(`${target.name} was hiding and avoided the trap.`);
-        break;
-      }
-      const trapsCount = (target?.trapsCount ?? 0) + 1;
-      if (target && trapsCount >= 3) {
-        players = players.map((current) =>
-          current.id === target.id
-            ? { ...current, trapsCount, status: 'ELIMINATED' as const, hand: [] }
-            : current,
-        );
-        discardPile = [...discardPile, ...target.hand];
-        logs.push(`${target.name} was eliminated by three traps.`);
-      } else if (target) {
-        players = players.map((current) =>
-          current.id === target.id ? { ...current, trapsCount } : current,
-        );
-        logs.push(`${player.name} trapped ${target.name} (${trapsCount}/3).`);
-      }
-      break;
-    }
-    case 'HEAL': {
-      const healTarget = targetPlayerId ? target : player;
-      if (healTarget && healTarget.trapsCount > 0) {
-        players = players.map((current) =>
-          current.id === healTarget.id
-            ? { ...current, trapsCount: current.trapsCount - 1 }
-            : current,
-        );
-        logs.push(`${player.name} removed a trap from ${healTarget.name}.`);
-      } else {
-        logs.push(`${player.name} used First Aid, but no trap could be removed.`);
-      }
-      break;
-    }
-    case 'YOU_GO_FIRST': {
-      for (let offset = 1; offset < players.length; offset += 1) {
-        const index = (state.currentTurnIndex - offset + players.length) % players.length;
-        if (players[index].status === 'ALIVE') {
-          rhoBlockedPlayerId = players[index].id;
-          logs.push(`${players[index].name} will skip their next turn.`);
-          break;
-        }
-      }
-      break;
-    }
-    case 'FLASHLIGHT':
-      peekedCards = { playerId, cards: state.drawDeck.slice(0, 3) };
-      logs.push(`${player.name} peeked at the top ${peekedCards.cards.length} cards.`);
-      break;
-    case 'FLOODLIGHT':
-      if (target) {
-        if (target.isHidden) {
-          logs.push(`${target.name} was hiding and avoided the Floodlight.`);
-        } else {
-          revealedHands = { targetPlayerId: target.id, cards: target.hand };
-          logs.push(`${player.name} revealed ${target.name}’s hand.`);
-        }
-      }
-      break;
-    case 'SALVAGE': {
-      const salvageIndex = targetCardId
-        ? state.discardPile.findIndex((item) => item.id === targetCardId)
-        : state.discardPile.length - 1;
-      if (salvageIndex >= 0) {
-        const [salvaged] = discardPile.splice(salvageIndex, 1);
-        players = players.map((current) =>
-          current.id === playerId
-            ? { ...current, hand: [...current.hand, salvaged] }
-            : current,
-        );
-        logs.push(`${player.name} salvaged ${salvaged.name}.`);
-      } else {
-        logs.push(`${player.name} used Salvage, but the discard pile was empty.`);
-      }
-      break;
-    }
-    case 'SEARCH_THE_DEAD': {
-      if (target?.isHidden) {
-        logs.push(`${target.name} was hiding and avoided the search.`);
-      } else if (target && target.hand.length > 0) {
-        const stolenIndex = Math.floor(Math.random() * target.hand.length);
-        const [stolen] = target.hand.slice(stolenIndex, stolenIndex + 1);
-        players = players.map((current) => {
-          if (current.id === target.id) {
-            return { ...current, hand: current.hand.filter((_, index) => index !== stolenIndex) };
-          }
-          if (current.id === playerId) return { ...current, hand: [...current.hand, stolen] };
-          return current;
-        });
-        logs.push(`${player.name} stole a card from ${target.name}.`);
-      } else {
-        logs.push(`${player.name} found no cards to steal.`);
-      }
-      break;
-    }
-    default:
-      return state;
-  }
-
-  return checkMatchEndConditions({
-    ...state,
-    players,
-    discardPile,
-    objectivesCompleted,
-    finalRoundCounter,
-    rhoBlockedPlayerId,
-    peekedCards,
-    revealedHands,
-    logs,
-  });
-}
-
-export function playKeyPairEscape(
-  state: GameState,
-  playerId: string,
-  cardId1: string,
-  cardId2: string,
-): GameState {
-  if (state.status !== 'PLAYING' || state.players[state.currentTurnIndex]?.id !== playerId || cardId1 === cardId2) return state;
-  const player = state.players.find((current) => current.id === playerId);
-  const card1 = player?.hand.find((card) => card.id === cardId1);
-  const card2 = player?.hand.find((card) => card.id === cardId2);
-  if (!player || player.status !== 'ALIVE' || !card1 || !card2) return state;
-  const keyPair =
-    (card1.type === 'KEY_A' && card2.type === 'KEY_B') ||
-    (card1.type === 'KEY_B' && card2.type === 'KEY_A');
-  const skeletonPair = card1.type === 'SKELETON_KEY' && card2.type === 'SKELETON_KEY';
-  if (!keyPair && !skeletonPair) return state;
-
-  const escapedState = recycleEscapedPlayerHand(
-    {
-      ...state,
-      players: state.players.map((current) =>
-        current.id === playerId
-          ? { ...current, status: 'ESCAPED' as const, hand: current.hand.filter((card) => card.id !== cardId1 && card.id !== cardId2) }
-          : current,
-      ),
-      discardPile: [...state.discardPile, card1, card2],
-      logs: [
-        ...state.logs,
-        `${player.name} escaped with a ${skeletonPair ? 'Skeleton Key pair' : 'key pair'}!`,
-      ],
-    },
-    { ...player, hand: player.hand.filter((card) => card.id !== cardId1 && card.id !== cardId2) },
-  );
-  return advanceTurn(escapedState);
 }

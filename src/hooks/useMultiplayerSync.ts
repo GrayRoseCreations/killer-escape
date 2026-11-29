@@ -7,13 +7,19 @@ import {
   remove,
   set,
 } from 'firebase/database';
-import type { GameAction, GameState, Player, PublicGameState } from '../types/game';
+import type {
+  Card,
+  GameAction,
+  GameActionDraft,
+  GameState,
+  PendingChoice,
+  Player,
+  PublicGameState,
+} from '../types/game';
 import {
-  advanceTurn,
+  applyGameAction,
   createInitialGameState,
-  drawCardForPlayer,
-  playKeyPairEscape,
-  playSingleCard,
+  processTurnTimeout,
   toPublicState,
 } from '../engine/gameEngine';
 import { rtdb } from '../lib/firebase';
@@ -28,11 +34,12 @@ interface UseMultiplayerSyncResult {
   seats: Player[];
   publicState: PublicGameState | null;
   ownHand: GameState['players'][number]['hand'];
-  ownPeekedCards: GameState['drawDeck'];
+  ownPrivateView: Card[];
+  ownPendingChoice: PendingChoice | null;
   error: string | null;
   startGame: () => Promise<void>;
   advanceHostTurn: () => Promise<void>;
-  dispatchAction: (action: Omit<GameAction, 'id' | 'timestamp'>) => Promise<void>;
+  dispatchAction: (action: GameActionDraft) => Promise<void>;
 }
 
 function publishView(state: GameState) {
@@ -45,38 +52,11 @@ function publishView(state: GameState) {
   for (const player of state.players) {
     writes.push(set(ref(db, `rooms/${state.roomId}/privateHands/${player.id}`), {
       hand: player.hand,
-      peekedCards: state.peekedCards?.playerId === player.id ? state.peekedCards.cards : null,
+      view: state.privateViews[player.id] ?? [],
+      pendingChoice: state.pendingChoice?.playerId === player.id ? state.pendingChoice : null,
     }));
   }
   return Promise.all(writes).then(() => undefined);
-}
-
-function advanceFromAction(state: GameState, action: GameAction): GameState {
-  if (state.players[state.currentTurnIndex]?.id !== action.playerId) return state;
-  switch (action.type) {
-    case 'DRAW_CARD':
-      return drawCardForPlayer(state, action.playerId);
-    case 'END_TURN':
-      return advanceTurn(state);
-    case 'PLAY_CARD': {
-      const payload = action.payload;
-      if (payload?.cardId1 && payload.cardId2) {
-        return playKeyPairEscape(state, action.playerId, payload.cardId1, payload.cardId2);
-      }
-      if (payload?.cardId) {
-        return playSingleCard(
-          state,
-          action.playerId,
-          payload.cardId,
-          payload.targetPlayerId,
-          payload.targetCardId,
-        );
-      }
-      return state;
-    }
-    default:
-      return state;
-  }
 }
 
 export function useMultiplayerSync(
@@ -88,7 +68,8 @@ export function useMultiplayerSync(
   const [seats, setSeats] = useState<Player[]>([]);
   const [publicState, setPublicState] = useState<PublicGameState | null>(null);
   const [ownHand, setOwnHand] = useState<GameState['players'][number]['hand']>([]);
-  const [ownPeekedCards, setOwnPeekedCards] = useState<GameState['drawDeck']>([]);
+  const [ownPrivateView, setOwnPrivateView] = useState<Card[]>([]);
+  const [ownPendingChoice, setOwnPendingChoice] = useState<PendingChoice | null>(null);
   const [error, setError] = useState<string | null>(null);
   const hostStateRef = useRef<GameState | null>(null);
   const processingRef = useRef<Promise<void>>(Promise.resolve());
@@ -102,7 +83,8 @@ export function useMultiplayerSync(
       setSeats([]);
       setPublicState(null);
       setOwnHand([]);
-      setOwnPeekedCards([]);
+      setOwnPrivateView([]);
+      setOwnPendingChoice(null);
       setHostStateReady(false);
       hostStateRef.current = null;
       processedActionsRef.current.clear();
@@ -114,7 +96,8 @@ export function useMultiplayerSync(
     setSeats([]);
     setPublicState(null);
     setOwnHand([]);
-    setOwnPeekedCards([]);
+    setOwnPrivateView([]);
+    setOwnPendingChoice(null);
     setHostStateReady(false);
     hostStateRef.current = null;
     processedActionsRef.current.clear();
@@ -140,10 +123,12 @@ export function useMultiplayerSync(
       onValue(ref(db, `${roomPath}/privateHands/${playerId}`), (snapshot) => {
         const value = snapshot.val() as {
           hand?: GameState['players'][number]['hand'];
-          peekedCards?: GameState['drawDeck'] | null;
+          view?: Card[];
+          pendingChoice?: PendingChoice | null;
         } | null;
         setOwnHand(value?.hand ?? []);
-        setOwnPeekedCards(value?.peekedCards ?? []);
+        setOwnPrivateView(value?.view ?? []);
+        setOwnPendingChoice(value?.pendingChoice ?? null);
       }, reportSyncError),
     ];
     return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
@@ -186,7 +171,7 @@ export function useMultiplayerSync(
           }
           const current = hostStateRef.current;
           if (!current) throw new Error('The host game state is not ready to process actions.');
-          const next = advanceFromAction(current, action);
+          const next = applyGameAction(current, action);
           if (next !== current) {
             hostStateRef.current = next;
             await publishView(next);
@@ -211,7 +196,7 @@ export function useMultiplayerSync(
       throw new Error('Only the room host can start the match.');
     }
     if (seats.length < 4 || seats.length > 8) {
-      throw new Error('A match requires 4–8 seated players.');
+      throw new Error('A match requires 4-8 seated players.');
     }
     const initialState = createInitialGameState(roomId, seats);
     hostStateRef.current = initialState;
@@ -225,13 +210,14 @@ export function useMultiplayerSync(
     }
     const current = hostStateRef.current;
     if (!current) throw new Error('The host game state is not ready.');
-    const next = advanceTurn(current);
+    const next = processTurnTimeout(current);
+    if (next === current) return;
     hostStateRef.current = next;
     await publishView(next);
   }, [roomId, playerId, hostUid]);
 
   const dispatchAction = useCallback(
-    async (action: Omit<GameAction, 'id' | 'timestamp'>) => {
+    async (action: GameActionDraft) => {
       const db = rtdb;
       if (!db || !roomId) throw new Error('Online rooms are unavailable.');
       const newActionRef = push(ref(db, `rooms/${roomId}/actions`));
@@ -245,5 +231,16 @@ export function useMultiplayerSync(
     [roomId],
   );
 
-  return { hostUid, seats, publicState, ownHand, ownPeekedCards, error, startGame, advanceHostTurn, dispatchAction };
+  return {
+    hostUid,
+    seats,
+    publicState,
+    ownHand,
+    ownPrivateView,
+    ownPendingChoice,
+    error,
+    startGame,
+    advanceHostTurn,
+    dispatchAction,
+  };
 }
