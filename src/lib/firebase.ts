@@ -12,7 +12,25 @@ const config = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 };
 
-export const firebaseConfigured = Object.values(config).every((value) => Boolean(value));
+const placeholderPattern = /(?:placeholder|example|your[_\s-]|change[_\s-]?me|<[^>]+>|\.\.\.|1234567890|abcdef123)/i;
+
+function isConfiguredValue(value: string | undefined): value is string {
+  return typeof value === 'string' && value.trim().length > 0 && !placeholderPattern.test(value);
+}
+
+function hasValidDatabaseUrl(value: string | undefined): boolean {
+  if (!isConfiguredValue(value)) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' &&
+      (url.hostname.endsWith('.firebaseio.com') || url.hostname.endsWith('.firebasedatabase.app'));
+  } catch {
+    return false;
+  }
+}
+
+export const firebaseConfigured =
+  Object.values(config).every(isConfiguredValue) && hasValidDatabaseUrl(config.databaseURL);
 const app = firebaseConfigured
   ? getApps().length > 0
     ? getApp()
