@@ -36,13 +36,14 @@ interface UseMultiplayerSyncResult {
 }
 
 function publishView(state: GameState) {
-  if (!rtdb) throw new Error('Firebase is not configured.');
+  const db = rtdb;
+  if (!db) throw new Error('Firebase is not configured.');
   const writes: Promise<void>[] = [
-    set(ref(rtdb, `rooms/${state.roomId}/hostState`), state),
-    set(ref(rtdb, `rooms/${state.roomId}/publicState`), toPublicState(state)),
+    set(ref(db, `rooms/${state.roomId}/hostState`), state),
+    set(ref(db, `rooms/${state.roomId}/publicState`), toPublicState(state)),
   ];
   for (const player of state.players) {
-    writes.push(set(ref(rtdb, `rooms/${state.roomId}/privateHands/${player.id}`), {
+    writes.push(set(ref(db, `rooms/${state.roomId}/privateHands/${player.id}`), {
       hand: player.hand,
       peekedCards: state.peekedCards?.playerId === player.id ? state.peekedCards.cards : null,
     }));
@@ -95,7 +96,8 @@ export function useMultiplayerSync(
   const processedQueueRef = useRef<string[]>([]);
 
   useEffect(() => {
-    if (!rtdb || !roomId || !playerId) {
+    const db = rtdb;
+    if (!db || !roomId || !playerId) {
       setHostUid(null);
       setSeats([]);
       setPublicState(null);
@@ -124,18 +126,18 @@ export function useMultiplayerSync(
       setError(cause.message);
     };
     const unsubscribers = [
-      onValue(ref(rtdb, `${roomPath}/hostUid`), (snapshot) => {
+      onValue(ref(db, `${roomPath}/hostUid`), (snapshot) => {
         setHostUid(snapshot.val() as string | null);
       }, reportSyncError),
-      onValue(ref(rtdb, `${roomPath}/seats`), (snapshot) => {
+      onValue(ref(db, `${roomPath}/seats`), (snapshot) => {
         const values = snapshot.val() as Record<string, Player> | null;
         const ordered = values ? Object.values(values).sort((a, b) => parseSeatOrder(a.seatId) - parseSeatOrder(b.seatId)) : [];
         setSeats(ordered);
       }, reportSyncError),
-      onValue(ref(rtdb, `${roomPath}/publicState`), (snapshot) => {
+      onValue(ref(db, `${roomPath}/publicState`), (snapshot) => {
         setPublicState(snapshot.val() as PublicGameState | null);
       }, reportSyncError),
-      onValue(ref(rtdb, `${roomPath}/privateHands/${playerId}`), (snapshot) => {
+      onValue(ref(db, `${roomPath}/privateHands/${playerId}`), (snapshot) => {
         const value = snapshot.val() as {
           hand?: GameState['players'][number]['hand'];
           peekedCards?: GameState['drawDeck'] | null;
@@ -148,9 +150,10 @@ export function useMultiplayerSync(
   }, [roomId, playerId]);
 
   useEffect(() => {
-    if (!rtdb || !roomId || !playerId || hostUid !== playerId) return;
+    const db = rtdb;
+    if (!db || !roomId || !playerId || hostUid !== playerId) return;
     return onValue(
-      ref(rtdb, `rooms/${roomId}/hostState`),
+      ref(db, `rooms/${roomId}/hostState`),
       (snapshot) => {
         hostStateRef.current = snapshot.val() as GameState | null;
         setHostStateReady(snapshot.exists());
@@ -163,9 +166,10 @@ export function useMultiplayerSync(
   }, [roomId, playerId, hostUid]);
 
   useEffect(() => {
-    if (!rtdb || !roomId || !playerId || hostUid !== playerId || !hostStateReady) return;
+    const db = rtdb;
+    if (!db || !roomId || !playerId || hostUid !== playerId || !hostStateReady) return;
     const roomPath = `rooms/${roomId}`;
-    const actionRef = ref(rtdb, `rooms/${roomId}/actions`);
+    const actionRef = ref(db, `rooms/${roomId}/actions`);
     const unsubscribe = onChildAdded(actionRef, (snapshot) => {
       const actionId = snapshot.key;
       const action = snapshot.val() as GameAction | null;
@@ -187,7 +191,7 @@ export function useMultiplayerSync(
             hostStateRef.current = next;
             await publishView(next);
           }
-          await remove(ref(rtdb, `${roomPath}/actions/${actionId}`));
+          await remove(ref(db, `${roomPath}/actions/${actionId}`));
         })
         .catch((cause: unknown) => {
           const message = cause instanceof Error ? cause.message : 'Could not process a multiplayer action.';
@@ -202,7 +206,8 @@ export function useMultiplayerSync(
   }, [roomId, playerId, hostUid, hostStateReady]);
 
   const startGame = useCallback(async () => {
-    if (!rtdb || !roomId || !playerId || hostUid !== playerId) {
+    const db = rtdb;
+    if (!db || !roomId || !playerId || hostUid !== playerId) {
       throw new Error('Only the room host can start the match.');
     }
     if (seats.length < 4 || seats.length > 8) {
@@ -214,7 +219,8 @@ export function useMultiplayerSync(
   }, [roomId, playerId, hostUid, seats]);
 
   const advanceHostTurn = useCallback(async () => {
-    if (!rtdb || !roomId || hostUid !== playerId) {
+    const db = rtdb;
+    if (!db || !roomId || hostUid !== playerId) {
       throw new Error('Only the room host can advance the turn timer.');
     }
     const current = hostStateRef.current;
@@ -226,8 +232,9 @@ export function useMultiplayerSync(
 
   const dispatchAction = useCallback(
     async (action: Omit<GameAction, 'id' | 'timestamp'>) => {
-      if (!rtdb || !roomId) throw new Error('Online rooms are unavailable.');
-      const newActionRef = push(ref(rtdb, `rooms/${roomId}/actions`));
+      const db = rtdb;
+      if (!db || !roomId) throw new Error('Online rooms are unavailable.');
+      const newActionRef = push(ref(db, `rooms/${roomId}/actions`));
       if (!newActionRef.key) throw new Error('Could not create an action record.');
       await set(newActionRef, {
         ...action,

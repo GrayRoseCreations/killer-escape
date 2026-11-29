@@ -81,7 +81,7 @@ export function sanitizeStateForSeat(state: GameState, seatPlayerId: string): Ga
         ? player
         : {
             ...player,
-            hand: player.hand.map((card, index) => ({
+            hand: player.hand.map((_card, index) => ({
               id: `masked_${player.id}_${index}`,
               type: 'HIDE' as const,
               name: 'Hidden Card',
