@@ -45,3 +45,14 @@ function doPost(e) {
 ```
 
 Apps Script's no-CORS response is opaque to browsers; the form reports that the request was sent but cannot confirm the row was recorded.
+
+## GitHub Pages deployment
+
+The GitHub Actions workflow deploys the site to `https://grayrosecreations.github.io/killer-escape/` on pushes to `main`.
+
+1. In the repository's **Settings → Pages**, set the source to **GitHub Actions**.
+2. Add repository Actions secrets for `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_DATABASE_URL`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, and `VITE_FIREBASE_APP_ID`. Add `VITE_FEEDBACK_WEBHOOK_URL` only if a feedback endpoint has been deployed.
+3. Add `grayrosecreations.github.io` to the authorized domains in Firebase Authentication.
+4. Push to `main` or run the **Deploy Killer Escape to GitHub Pages** workflow manually from the Actions tab.
+
+Firebase web app settings and the feedback endpoint are included in the public client bundle at build time; protect the app with Firebase Authentication and database rules, not by treating these values as private credentials.
