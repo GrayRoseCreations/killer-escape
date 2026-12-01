@@ -658,7 +658,7 @@ export function resolvePendingChoice(
     const buryIds = new Set(payload.buryCardIds ?? []);
     const ordered = (payload.topCardIds ?? [])
       .map((id) => cards.find((card) => card.id === id))
-      .filter((card): card is Card => Boolean(card) && !buryIds.has(card.id));
+      .filter((card): card is Card => card !== undefined && !buryIds.has(card.id));
     cards.forEach((card) => {
       if (!buryIds.has(card.id) && !ordered.some((item) => item.id === card.id)) ordered.push(card);
     });
