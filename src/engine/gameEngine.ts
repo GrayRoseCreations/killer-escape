@@ -47,7 +47,12 @@ export function shuffle<T>(values: readonly T[]): T[] {
   const shuffled = [...values];
   for (let index = shuffled.length - 1; index > 0; index -= 1) {
     const swapIndex = Math.floor(Math.random() * (index + 1));
-    [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
+    shuffled.slice(index, index + 1).forEach((current) => {
+      shuffled.slice(swapIndex, swapIndex + 1).forEach((other) => {
+        shuffled[index] = other;
+        shuffled[swapIndex] = current;
+      });
+    });
   }
   return shuffled;
 }
