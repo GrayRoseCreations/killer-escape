@@ -25,8 +25,8 @@ import {
 import { rtdb } from '../lib/firebase';
 
 export function parseSeatOrder(seatId: string): number {
-  const match = seatId.match(/\d+/);
-  return match ? Number.parseInt(match[0], 10) : Number.MAX_SAFE_INTEGER;
+  const seatNumber = seatId.match(/\d+/)?.[0];
+  return seatNumber ? Number.parseInt(seatNumber, 10) : Number.MAX_SAFE_INTEGER;
 }
 
 interface UseMultiplayerSyncResult {

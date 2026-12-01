@@ -167,7 +167,7 @@ export function advanceTurn(state: GameState): GameState {
       const index =
         (next.currentTurnIndex + offset * next.turnDirection + next.players.length * 2) %
         next.players.length;
-      if (next.players[index].status === 'ALIVE') {
+      if (next.players[index]?.status === 'ALIVE') {
         nextIndex = index;
         break;
       }
@@ -175,11 +175,13 @@ export function advanceTurn(state: GameState): GameState {
   }
   next.forcedNextPlayerId = null;
   if (nextIndex < 0) return endMatch(next);
+  const nextPlayer = next.players[nextIndex];
+  if (!nextPlayer) return endMatch(next);
 
   next.currentTurnIndex = nextIndex;
   next.turnTimer = 30;
-  next.players[nextIndex].isHidden = false;
-  next.logs.push(`${next.players[nextIndex].name}'s turn.`);
+  nextPlayer.isHidden = false;
+  next.logs.push(`${nextPlayer.name}'s turn.`);
   return next;
 }
 
@@ -209,6 +211,7 @@ function discardRandomCard(state: GameState, player: Player): void {
   if (player.hand.length === 0) return;
   const index = Math.floor(Math.random() * player.hand.length);
   const [discarded] = player.hand.splice(index, 1);
+  if (!discarded) return;
   state.discardPile.push(discarded);
   state.logs.push(`${player.name} discarded a random card to the Trap.`);
 }
@@ -224,6 +227,10 @@ function resolveKiller(
     return 'ELIMINATED';
   }
   const [rho] = player.hand.splice(rhoIndex, 1);
+  if (!rho) {
+    eliminatePlayer(state, player, killer);
+    return 'ELIMINATED';
+  }
   state.discardPile.push(rho);
   const putOnBottom = state.objectiveProgress.RADIO >= 4;
   returnCardToDeck(state, killer, !putOnBottom);
@@ -285,7 +292,9 @@ function resolveExplore(
   while (revealed.length < drawCount) {
     ensureDrawDeckAvailable(state);
     if (state.drawDeck.length === 0) break;
-    revealed.push(state.drawDeck.shift()!);
+    const card = state.drawDeck.shift();
+    if (!card) break;
+    revealed.push(card);
   }
 
   if (revealed.length === 2 && revealed.every((card) => card.type !== 'KILLER' && card.type !== 'HAZARD_TRAP')) {
@@ -308,13 +317,16 @@ function resolveExplore(
     [...killers, ...safeCards].forEach((card) => state.drawDeck.push(card));
     if (killers.length > 0 || safeCards.length > 0) state.drawDeck = shuffle(state.drawDeck);
     heldTraps.push(...traps.slice(1));
-    resolveTrap(state, player, traps[0], heldTraps);
+    const firstTrap = traps[0];
+    if (!firstTrap) return finishAction(state, player.id, completedObjective);
+    resolveTrap(state, player, firstTrap, heldTraps);
     if (traps.length > 1) {
       let followUps = 2;
       while (followUps > 0 && player.status === 'ALIVE') {
         ensureDrawDeckAvailable(state);
         if (state.drawDeck.length === 0) break;
-        const card = state.drawDeck.shift()!;
+        const card = state.drawDeck.shift();
+        if (!card) break;
         followUps -= 1;
         if (card.type === 'KILLER') {
           if (resolveKiller(state, player, card) === 'ELIMINATED') break;
@@ -333,7 +345,9 @@ function resolveExplore(
   }
 
   if (killers.length > 0 && traps.length === 0 && safeCards.length > 0) {
-    player.hand.push(safeCards[0]);
+    const safeCard = safeCards[0];
+    if (!safeCard) return finishAction(state, player.id, completedObjective);
+    player.hand.push(safeCard);
     killers.forEach((killer) => returnCardToDeck(state, killer, false));
     state.drawDeck = shuffle(state.drawDeck);
     state.logs.push('Explore found a safe card and a Killer; the safe card was kept.');
@@ -343,7 +357,9 @@ function resolveExplore(
   if (killers.length > 0) {
     killers.slice(1).forEach((killer) => state.drawDeck.push(killer));
     if (killers.length > 1) state.drawDeck = shuffle(state.drawDeck);
-    const result = resolveKiller(state, player, killers[0]);
+    const killer = killers[0];
+    if (!killer) return finishAction(state, player.id, completedObjective);
+    const result = resolveKiller(state, player, killer);
     if (result === 'ELIMINATED') {
       return finishAction(state, player.id, completedObjective);
     }
@@ -384,8 +400,8 @@ export function playSingleCard(
   const cardIndex = player?.hand.findIndex((candidate) => candidate.id === cardId) ?? -1;
   if (!player || player.status !== 'ALIVE' || cardIndex < 0) return state;
 
-  const card = player.hand[cardIndex];
-  if (!card) return state;
+  const card: Card | undefined = player.hand[cardIndex];
+  if (!card) return next;
   player.hand.splice(cardIndex, 1);
   if (card.type === 'RHO' || card.type === 'KILLER' || card.type === 'HAZARD_TRAP') return state;
 
@@ -552,7 +568,8 @@ export function playSkeletonKeyPairEscape(
   while (drawsRemaining > 0 && player.status === 'ALIVE') {
     ensureDrawDeckAvailable(next);
     if (next.drawDeck.length === 0) break;
-    const drawn = next.drawDeck.shift()!;
+    const drawn = next.drawDeck.shift();
+    if (!drawn) break;
     drawsRemaining -= 1;
     if (drawn.type === 'KILLER') {
       resolveKiller(next, player, drawn);
@@ -699,7 +716,8 @@ export function processTurnTimeout(state: GameState): GameState {
   const pending = state.pendingChoice;
   if (!pending) return advanceTurn(state);
   const next = copyState(state);
-  const timeoutChoice = next.pendingChoice!;
+  const timeoutChoice = next.pendingChoice;
+  if (!timeoutChoice) return state;
   if (timeoutChoice.kind === 'EXPLORE') {
     next.drawDeck = shuffle([...next.drawDeck, ...(timeoutChoice.revealedCards ?? [])]);
   } else if (timeoutChoice.kind === 'FLOODLIGHT_REORDER') {

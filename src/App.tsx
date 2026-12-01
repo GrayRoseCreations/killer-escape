@@ -87,7 +87,7 @@ function CardFace({ card, large = false }: { card: Card; large?: boolean }) {
         aria-label="Blank card artwork area"
         className="aspect-square w-full border border-slate-700 bg-slate-950/70"
       />
-      <p className="mt-2 line-clamp-5 flex-1 text-[clamp(0.6rem,0.9vw,0.75rem)] leading-relaxed text-slate-300">{card.description}</p>
+      <p className="mt-2 flex-1 text-[clamp(0.55rem,0.85vw,0.75rem)] leading-relaxed text-slate-300">{card.description}</p>
       <span className="mt-2 text-center text-[10px] uppercase tracking-wider text-rose-300">
         {card.category.replace('_', ' ')}
       </span>
@@ -303,10 +303,16 @@ function App() {
     if (selectedCardIds.length === 0) return;
     const selected = ownHand.filter((card) => selectedCardIds.includes(card.id));
     if (selected.length === 2) {
+      const cardA = selected[0];
+      const cardB = selected[1];
+      if (!cardA || !cardB) {
+        setError('Select the matching top and base of the same Skeleton Key.');
+        return;
+      }
       if (
-        !selected[0].keyPairId ||
-        selected[0].keyPairId !== selected[1].keyPairId ||
-        selected[0].keyHalf === selected[1].keyHalf
+        !cardA.keyPairId ||
+        cardA.keyPairId !== cardB.keyPairId ||
+        cardA.keyHalf === cardB.keyHalf
       ) {
         setError('Select the matching top and base of the same Skeleton Key.');
         return;
@@ -314,11 +320,15 @@ function App() {
       void sendAction({
         playerId,
         type: 'PLAY_KEY_PAIR',
-        payload: { cardIdA: selected[0].id, cardIdB: selected[1].id },
+        payload: { cardIdA: cardA.id, cardIdB: cardB.id },
       });
       return;
     }
     const card = selected[0];
+    if (!card) {
+      setError('Select a card to play.');
+      return;
+    }
     if (card.type === 'RHO') {
       setError('Random Heavy Object is a passive defense and cannot be played.');
       return;
@@ -492,10 +502,12 @@ function App() {
                                   .map((item) => item.id);
                             const currentIndex = ordered.indexOf(card.id);
                             if (currentIndex > 0) {
-                              [ordered[currentIndex - 1], ordered[currentIndex]] = [
-                                ordered[currentIndex],
-                                ordered[currentIndex - 1],
-                              ];
+                              const previous = ordered[currentIndex - 1];
+                              const current = ordered[currentIndex];
+                              if (previous && current) {
+                                ordered[currentIndex - 1] = current;
+                                ordered[currentIndex] = previous;
+                              }
                             }
                             return ordered;
                           })
@@ -514,10 +526,12 @@ function App() {
                                   .map((item) => item.id);
                             const currentIndex = ordered.indexOf(card.id);
                             if (currentIndex >= 0 && currentIndex < ordered.length - 1) {
-                              [ordered[currentIndex + 1], ordered[currentIndex]] = [
-                                ordered[currentIndex],
-                                ordered[currentIndex + 1],
-                              ];
+                              const current = ordered[currentIndex];
+                              const following = ordered[currentIndex + 1];
+                              if (current && following) {
+                                ordered[currentIndex] = following;
+                                ordered[currentIndex + 1] = current;
+                              }
                             }
                             return ordered;
                           })
