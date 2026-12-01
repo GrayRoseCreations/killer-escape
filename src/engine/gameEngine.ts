@@ -134,13 +134,14 @@ export function advanceTurn(state: GameState): GameState {
   const next = copyState(state);
   const currentPlayer = next.players[next.currentTurnIndex];
   if (next.finalRoundCounter !== null && currentPlayer) {
-    if (currentPlayer.status === 'ALIVE') {
+    const wasAlive = currentPlayer.status === 'ALIVE';
+    if (wasAlive) {
       currentPlayer.status = 'ESCAPED';
       next.logs.push(`${currentPlayer.name} survived the final round and escaped.`);
     }
     if (currentPlayer.status !== 'ESCAPED') {
       next.finalRoundCounter = Math.max(0, next.finalRoundCounter - 1);
-    } else if (currentPlayer.status === 'ALIVE') {
+    } else if (wasAlive) {
       next.finalRoundCounter = Math.max(0, next.finalRoundCounter - 1);
     }
   }
@@ -383,7 +384,9 @@ export function playSingleCard(
   const cardIndex = player?.hand.findIndex((candidate) => candidate.id === cardId) ?? -1;
   if (!player || player.status !== 'ALIVE' || cardIndex < 0) return state;
 
-  const [card] = player.hand.splice(cardIndex, 1);
+  const card = player.hand[cardIndex];
+  if (!card) return state;
+  player.hand.splice(cardIndex, 1);
   if (card.type === 'RHO' || card.type === 'KILLER' || card.type === 'HAZARD_TRAP') return state;
 
   if (card.category === 'OBJECTIVE_GROUP') {
@@ -446,9 +449,12 @@ export function playSingleCard(
           candidate.hand.length > 0,
       );
       if (!target) return state;
-      next.discardPile.push(card);
       const stolenIndex = Math.floor(Math.random() * target.hand.length);
-      player.hand.push(target.hand.splice(stolenIndex, 1)[0]);
+      const stolenCard = target.hand[stolenIndex];
+      if (!stolenCard) return state;
+      target.hand.splice(stolenIndex, 1);
+      player.hand.push(stolenCard);
+      next.discardPile.push(card);
       next.logs.push(`${player.name} stole a random card from ${target.name}.`);
       return finishAction(next, playerId);
     }
