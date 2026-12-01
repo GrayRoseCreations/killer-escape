@@ -601,7 +601,8 @@ export function resolvePendingChoice(
     return state;
   }
   const next = copyState(state);
-  const choice = next.pendingChoice!;
+  const choice = next.pendingChoice;
+  if (!choice) return state;
   const player = next.players.find((candidate) => candidate.id === playerId);
   if (!player) return state;
 
@@ -731,6 +732,7 @@ export function processTurnTimeout(state: GameState): GameState {
 }
 
 export function sanitizeStateForSeat(state: GameState, seatPlayerId: string): GameState {
+  const privateView = state.privateViews[seatPlayerId];
   return {
     ...state,
     players: state.players.map((player) =>
@@ -756,8 +758,8 @@ export function sanitizeStateForSeat(state: GameState, seatPlayerId: string): Ga
     })),
     pendingChoice:
       state.pendingChoice?.playerId === seatPlayerId ? state.pendingChoice : null,
-    privateViews: state.privateViews[seatPlayerId]
-      ? { [seatPlayerId]: [...state.privateViews[seatPlayerId]] }
+    privateViews: privateView
+      ? { [seatPlayerId]: [...privateView] }
       : {},
   };
 }
