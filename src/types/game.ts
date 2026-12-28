@@ -57,11 +57,25 @@ export interface PublicState {
   turnPlayerId: string;
   turnDirection: 1 | -1;
   turnNumber: number;
+  /** True when this turn was chosen by You go first! */
+  turnForced: boolean;
+  forcedNextPlayerId: string | null;
   objectives: Record<ObjectiveKey, number>;
   lastRound: boolean;
   drawDeckCount: number;
   discardCount: number;
   log: string[];
+}
+
+/** How a player left the match. Matches the Completed Games columns. */
+export type Outcome =
+  | 'KILLER_DRAW' | 'TRAP_DRAW' | 'AFTER_GO_FIRST' | 'KEY_SET_FAILED'
+  | 'LAST_ROUND' | 'EXPLORE' | 'ESCAPED_GOAL' | 'ESCAPED_KEYS';
+
+/** Things everyone should be told about, for pop-up toasts. */
+export interface GameEvent {
+  type: 'ELIMINATED' | 'TRAP' | 'BLOCKED' | 'MATCH_ENDED';
+  playerId: string;
 }
 
 /** Held by whoever runs the game: the host now, a server later. */
@@ -70,6 +84,8 @@ export interface SecretState {
   discardPile: Card[];
   corpsePiles: Record<string, Card[]>;
   removed: Card[];
+  outcomes: Record<string, Outcome>;
+  heavySaves: number;
 }
 
 /** Each player can read only their own entry. */
