@@ -102,3 +102,10 @@ td, th { padding: 0.3rem; border-bottom: 1px solid var(--line); }
 .toast { position: fixed; left: 50%; top: 35%; transform: translate(-50%, -50%); width: min(20rem, 90vw); display: flex; flex-direction: column; align-items: center; gap: 0.4rem; background: var(--panel); color: var(--text); border: 3px solid var(--accent); padding: 0.9rem; font-weight: 700; z-index: 30; box-shadow: 0 0.5rem 2rem #000c; }
 .toast.objective, .toast.escaped { border-color: #6fd08c; }
 .toast.trap { border-color: #d9a441; }
+
+.open-lobbies { background: var(--panel); border-radius: 0.8rem; padding: 0.6rem; margin: 0.8rem 0; }
+.open-lobbies ul { list-style: none; padding: 0; margin: 0; }
+.open-lobbies li { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; text-align: left; border-bottom: 1px solid var(--line); padding: 0.5rem 0; }
+.open-lobbies input { flex: 1; }
+.key { display: flex; flex-direction: column; align-items: center; gap: 0.3rem; background: var(--panel); border-radius: 0.8rem; padding: 0.6rem; }
+.key strong { font-size: 2rem; letter-spacing: 0.3rem; }

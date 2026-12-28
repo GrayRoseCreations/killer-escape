@@ -6,7 +6,7 @@ import { Art, artName, GoalArt } from './Art';
 import { CardFace, Modal } from './Common';
 import type { Settings } from './settings';
 import { beep } from './sound';
-import { ME, type Toast } from './useMatch';
+import type { Toast } from './useMatch';
 
 const GOALS: [ObjectiveKey, string, string][] = [
   ['TRAP', 'Trap', 'At 4: Traps are removed'],
@@ -96,27 +96,28 @@ function ChoiceModal({ state, onPick }: { state: GameState; onPick: (ids: string
 }
 
 /** A card opened up, with the buttons to play it. */
-function PlayModal({ state, card, settings, onPlay, onClose }: {
+function PlayModal({ state, myId, card, settings, onPlay, onClose }: {
   state: GameState;
+  myId: string;
   card: Card;
   settings: Settings;
   onPlay: (move: MoveRequest) => void;
   onClose: () => void;
 }) {
   const pub = state.public;
-  const hand = state.hands[ME];
-  const myTurn = pub.turnPlayerId === ME && !state.secret.choice;
+  const hand = state.hands[myId];
+  const myTurn = pub.turnPlayerId === myId && !state.secret.choice;
   const [confirm, setConfirm] = useState<{ label: string; move: MoveRequest } | null>(null);
-  const survivors = pub.players.filter((p) => p.id !== ME && p.status === 'ALIVE' && !p.isHidden);
+  const survivors = pub.players.filter((p) => p.id !== myId && p.status === 'ALIVE' && !p.isHidden);
   const corpses = pub.players.filter((p) => p.status === 'ELIMINATED' && p.corpseCount > 0);
-  const base = { type: 'PLAY_CARD', playerId: ME, cardId: card.id } as const;
+  const base = { type: 'PLAY_CARD', playerId: myId, cardId: card.id } as const;
 
   const options: { label: string; move: MoveRequest }[] = [];
   let why = '';
   if (card.type === 'HEAVY_OBJECT') why = 'This is used for you when a Killer appears.';
   else if (card.type.startsWith('KEY_')) {
     const mate = hand.find((c) => isPair(card.type, c.type));
-    if (mate) options.push({ label: 'Play key set', move: { type: 'PLAY_KEYS', playerId: ME, cardIds: [card.id, mate.id] } });
+    if (mate) options.push({ label: 'Play key set', move: { type: 'PLAY_KEYS', playerId: myId, cardIds: [card.id, mate.id] } });
     else why = 'You need the matching half.';
   } else if (pub.lastRound && NO_DRAW_CARDS.includes(card.type)) why = 'This cannot be played in the Last Round.';
   else if (card.type === 'YOU_GO_FIRST' || card.type === 'STEAL') {
@@ -157,8 +158,9 @@ function PlayModal({ state, card, settings, onPlay, onClose }: {
   );
 }
 
-export function Table({ state, toasts, error, settings, botTurn, onPlay, onSkip, onDismiss, onLeave }: {
+export function Table({ state, myId, toasts, error, settings, botTurn, onPlay, onSkip, onDismiss, onLeave }: {
   state: GameState;
+  myId: string;
   toasts: Toast[];
   error: string;
   settings: Settings;
@@ -170,12 +172,12 @@ export function Table({ state, toasts, error, settings, botTurn, onPlay, onSkip,
 }) {
   const pub = state.public;
   const n = pub.players.length;
-  const mySeat = Math.max(0, pub.players.findIndex((p) => p.id === ME));
-  const playing = pub.players.some((p) => p.id === ME);
-  const me = pub.players.find((p) => p.id === ME);
-  const hand = state.hands[ME] ?? [];
+  const mySeat = Math.max(0, pub.players.findIndex((p) => p.id === myId));
+  const playing = pub.players.some((p) => p.id === myId);
+  const me = pub.players.find((p) => p.id === myId);
+  const hand = state.hands[myId] ?? [];
   const current = pub.players.find((p) => p.id === pub.turnPlayerId)!;
-  const myTurn = pub.turnPlayerId === ME && pub.status === 'PLAYING';
+  const myTurn = pub.turnPlayerId === myId && pub.status === 'PLAYING';
   const [open, setOpen] = useState<Card | null>(null);
   const [stuck, setStuck] = useState(false);
   const logBox = useRef<HTMLOListElement>(null);
@@ -196,7 +198,7 @@ export function Table({ state, toasts, error, settings, botTurn, onPlay, onSkip,
     const simple = ['HIDE', 'RUN', 'EXPLORE', 'SALVAGE', 'BUILD_TRAP', 'REPAIR_RADIO', 'REPAIR_CAR'].includes(card.type);
     const allowed = myTurn && !state.secret.choice && !(pub.lastRound && NO_DRAW_CARDS.includes(card.type));
     if (!settings.zoomOnTap && !settings.confirmPlay && simple && allowed) {
-      onPlay({ type: 'PLAY_CARD', playerId: ME, cardId: card.id });
+      onPlay({ type: 'PLAY_CARD', playerId: myId, cardId: card.id });
     } else setOpen(card);
   };
 
@@ -252,7 +254,7 @@ export function Table({ state, toasts, error, settings, botTurn, onPlay, onSkip,
                 {hand.map((card) => <CardFace key={card.id} card={card} onClick={() => tapCard(card)} />)}
                 {hand.length === 0 && <p className="muted">Your hand is empty.</p>}
               </div>
-              <button className="draw" disabled={!myTurn || Boolean(state.secret.choice)} onClick={() => onPlay({ type: 'DRAW', playerId: ME })}>
+              <button className="draw" disabled={!myTurn || Boolean(state.secret.choice)} onClick={() => onPlay({ type: 'DRAW', playerId: myId })}>
                 Draw and end turn
               </button>
             </>
@@ -267,10 +269,10 @@ export function Table({ state, toasts, error, settings, botTurn, onPlay, onSkip,
       </ol>
 
       {open && hand.some((c) => c.id === open.id) && (
-        <PlayModal state={state} card={open} settings={settings} onPlay={onPlay} onClose={() => setOpen(null)} />
+        <PlayModal state={state} myId={myId} card={open} settings={settings} onPlay={onPlay} onClose={() => setOpen(null)} />
       )}
-      {toasts.length === 0 && state.secret.choice?.playerId === ME && (
-        <ChoiceModal state={state} onPick={(cardIds) => onPlay({ type: 'CHOOSE', playerId: ME, cardIds })} />
+      {toasts.length === 0 && state.secret.choice?.playerId === myId && (
+        <ChoiceModal state={state} onPick={(cardIds) => onPlay({ type: 'CHOOSE', playerId: myId, cardIds })} />
       )}
       {toasts[0] && <ToastView key={toasts[0].key} toast={toasts[0]} settings={settings} onDone={onDismiss} />}
     </div>

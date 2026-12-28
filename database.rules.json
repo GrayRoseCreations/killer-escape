@@ -1,1 +1,47 @@
-{ "rules": { ".read": false, ".write": false } }
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "publicLobbies": {
+      ".read": "auth != null",
+      "$key": {
+        ".write": "auth != null && (data.exists() ? data.child('hostUid').val() === auth.uid : root.child('rooms').child($key).child('hostUid').val() === auth.uid)",
+        ".validate": "newData.hasChildren(['hostUid','hostName','players','updated']) && newData.child('hostUid').val() === auth.uid && newData.child('hostName').isString() && newData.child('hostName').val().length <= 24"
+      }
+    },
+    "rooms": {
+      "$key": {
+        "hostUid": {
+          ".read": "auth != null",
+          ".write": "auth != null && ((!data.exists() && newData.val() === auth.uid) || (data.val() === auth.uid && !newData.exists()))"
+        },
+        "info": {
+          ".read": "auth != null",
+          ".write": "auth != null && root.child('rooms').child($key).child('hostUid').val() === auth.uid"
+        },
+        "members": {
+          ".read": "auth != null && root.child('rooms').child($key).child('hostUid').val() === auth.uid",
+          ".write": "auth != null && root.child('rooms').child($key).child('hostUid').val() === auth.uid",
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid",
+            ".validate": "newData.child('name').isString() && newData.child('name').val().length <= 24"
+          }
+        },
+        "views": {
+          ".write": "auth != null && root.child('rooms').child($key).child('hostUid').val() === auth.uid",
+          "$uid": {
+            ".read": "auth != null && (auth.uid === $uid || root.child('rooms').child($key).child('hostUid').val() === auth.uid)"
+          }
+        },
+        "moves": {
+          ".read": "auth != null && root.child('rooms').child($key).child('hostUid').val() === auth.uid",
+          ".write": "auth != null && root.child('rooms').child($key).child('hostUid').val() === auth.uid",
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid",
+            ".validate": "newData.isString() && newData.val().length < 1000"
+          }
+        }
+      }
+    }
+  }
+}

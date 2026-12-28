@@ -16,7 +16,9 @@ export interface Toast extends GameEvent {
   name: string;
 }
 
+/** The player's id when no online room is involved. */
 export const ME = 'me';
+const TURN_LIMIT = 60_000;
 const DELAY = { SLOW: 1800, NORMAL: 1000, FAST: 350 };
 
 export function useMatch(botSpeed: keyof typeof DELAY) {
@@ -26,6 +28,9 @@ export function useMatch(botSpeed: keyof typeof DELAY) {
   const bots = useRef<Bot[]>([]);
   const game = useRef({ id: '', started: 0, turn: 0, actions: 0, failures: 0 });
   const nextToast = useRef(0);
+  const latest = useRef<GameState | null>(null);
+  /** Recent pop-ups, sent on to online guests. */
+  const feed = useRef<Toast[]>([]);
 
   const accept = useCallback((result: MoveResult) => {
     if (!result.ok) {
@@ -33,6 +38,7 @@ export function useMatch(botSpeed: keyof typeof DELAY) {
       return;
     }
     setError('');
+    latest.current = result.state;
     setState(result.state);
     const added = result.events
       .filter((e) => e.type !== 'MATCH_ENDED')
@@ -41,33 +47,50 @@ export function useMatch(botSpeed: keyof typeof DELAY) {
         key: nextToast.current++,
         name: result.state.public.players.find((p) => p.id === e.playerId)!.name,
       }));
-    if (added.length > 0) setToasts((list) => [...list, ...added]);
+    if (added.length > 0) {
+      feed.current = [...feed.current, ...added].slice(-12);
+      setToasts((list) => [...list, ...added]);
+    }
     if (result.state.public.status === 'ENDED') {
       const minutes = Math.round((Date.now() - game.current.started) / 60000);
       void reportGame(result.state, game.current.id, minutes);
     }
   }, []);
 
-  const start = useCallback((humanName: string | null, botCount: number) => {
+  const start = useCallback((humans: { id: string; name: string }[], botCount: number) => {
     bots.current = pickBots(botCount);
     const seats = bots.current.map((b) => ({ id: b.name, name: b.name, isBot: true }));
-    if (humanName !== null) seats.push({ id: ME, name: humanName, isBot: false });
+    seats.push(...humans.map((h) => ({ ...h, isBot: false })));
     game.current = { id: `local-${Date.now()}`, started: Date.now(), turn: 0, actions: 0, failures: 0 };
     setToasts([]);
     setError('');
-    setState(createMatch(seats));
+    feed.current = [];
+    nextToast.current = Date.now();
+    latest.current = createMatch(seats);
+    setState(latest.current);
   }, []);
-
-  const play = useCallback(
-    (move: MoveRequest) => {
-      if (state) accept(applyMove(state, move));
-    },
-    [state, accept],
-  );
 
   const turnBot = state?.public.status === 'PLAYING'
     ? bots.current.find((b) => b.name === state.public.turnPlayerId)
     : undefined;
+
+  const play = useCallback(
+    (move: MoveRequest) => {
+      if (latest.current) accept(applyMove(latest.current, move));
+    },
+    [accept],
+  );
+
+  // Turns run out only when two or more people are playing.
+  const turnNumber = state?.public.turnNumber;
+  const timed = Boolean(
+    state && state.public.status === 'PLAYING' && !turnBot && state.public.players.filter((p) => !p.isBot).length > 1,
+  );
+  useEffect(() => {
+    if (!timed) return;
+    const timer = setTimeout(() => latest.current && accept(forceEndTurn(latest.current)), TURN_LIMIT);
+    return () => clearTimeout(timer);
+  }, [timed, turnNumber, accept]);
 
   const skip = useCallback(
     (reason: string, lastAction: string) => {
@@ -109,7 +132,10 @@ export function useMatch(botSpeed: keyof typeof DELAY) {
   }, [state, turnBot, waiting, botSpeed, retry, accept, skip]);
 
   const dismiss = useCallback(() => setToasts((list) => list.slice(1)), []);
-  const leave = useCallback(() => setState(null), []);
+  const leave = useCallback(() => {
+    latest.current = null;
+    setState(null);
+  }, []);
 
-  return { state, toasts, error, botTurn: Boolean(turnBot), start, play, skip, dismiss, leave };
+  return { state, feed, toasts, error, botTurn: Boolean(turnBot), start, play, skip, dismiss, leave };
 }
