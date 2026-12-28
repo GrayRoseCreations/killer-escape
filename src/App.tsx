@@ -1,13 +1,35 @@
-import { FeedbackFooter } from './components/FeedbackFooter';
+import { useState } from 'react';
+import { Lobby } from './ui/Lobby';
+import { SettingsPanel } from './ui/Panels';
+import { useSettings } from './ui/settings';
+import { Table } from './ui/Table';
+import { useMatch } from './ui/useMatch';
 
 export default function App() {
+  const [settings, change] = useSettings();
+  const [showSettings, setShowSettings] = useState(false);
+  const match = useMatch(settings.botSpeed);
+  const openSettings = () => setShowSettings(true);
+
   return (
-    <div className="flex min-h-screen flex-col">
-      <main className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-        <h1 className="text-4xl font-black tracking-widest">KILLER ESCAPE</h1>
-        <p className="text-slate-400">Version 5.7 rebuild: project setup complete.</p>
-      </main>
-      <FeedbackFooter pageView="LOBBY" roomCode="" playerName="" />
-    </div>
+    <main>
+      {match.state ? (
+        <Table
+          state={match.state}
+          toasts={match.toasts}
+          error={match.error}
+          settings={settings}
+          botTurn={match.botTurn}
+          onPlay={match.play}
+          onSkip={() => match.skip('Skipped by host', 'none')}
+          onDismiss={match.dismiss}
+          onLeave={match.leave}
+          onSettings={openSettings}
+        />
+      ) : (
+        <Lobby settings={settings} change={change} onStart={match.start} onSettings={openSettings} />
+      )}
+      {showSettings && <SettingsPanel settings={settings} change={change} onClose={() => setShowSettings(false)} />}
+    </main>
   );
 }

@@ -1,6 +1,6 @@
 # Killer Escape
 
-Version 5.7 rebuild, built in phases with React, TypeScript, Vite, Tailwind CSS and Firebase.
+Version 5.7 rebuild, built in phases with React, TypeScript, Vite and Firebase.
 
 ## Commands
 

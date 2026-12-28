@@ -1,5 +1,5 @@
 // The single entry point for moves. The host runs it now; a server can run it later.
-import { secureRandom, type Random } from '../data/cards';
+import { secureRandom, type Random, shuffle } from '../data/cards';
 import type { GameEvent, GameState, MoveRequest } from '../types/game';
 import { choose, escape, playCard, playKeys, RuleError } from './actions';
 import { findPlayer, log, resolveDraws, type Context } from './draw';
@@ -64,6 +64,24 @@ export function applyMove(
     if (error instanceof RuleError) return { ok: false, error: error.message };
     throw error;
   }
+  syncCounts(ctx.state);
+  return { ok: true, state: ctx.state, events: ctx.events };
+}
+
+/** Ends a stuck bot's turn: revealed cards go back, then it draws 1 by the normal rules. */
+export function forceEndTurn(current: GameState, random: Random = secureRandom): MoveResult {
+  if (current.public.status !== 'PLAYING') return { ok: false, error: 'The match is over.' };
+  const ctx: Context = { state: structuredClone(current), events: [], random };
+  const { secret, public: pub } = ctx.state;
+  const choice = secret.choice;
+  if (choice && (choice.kind === 'EXPLORE' || choice.kind === 'SALVAGE')) {
+    secret.drawDeck = shuffle([...secret.drawDeck, ...choice.cards], random);
+  }
+  secret.choice = null;
+  pub.choosingPlayerId = null;
+  log(ctx, `${findPlayer(ctx.state, pub.turnPlayerId).name}'s turn was ended automatically.`);
+  resolveDraws(ctx, pub.turnPlayerId, 1, 'TURN');
+  endTurn(ctx);
   syncCounts(ctx.state);
   return { ok: true, state: ctx.state, events: ctx.events };
 }
