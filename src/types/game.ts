@@ -62,6 +62,8 @@ export interface PublicState {
   forcedNextPlayerId: string | null;
   objectives: Record<ObjectiveKey, number>;
   lastRound: boolean;
+  /** Set while a player is picking or looking at cards. */
+  choosingPlayerId: string | null;
   drawDeckCount: number;
   discardCount: number;
   log: string[];
@@ -74,8 +76,22 @@ export type Outcome =
 
 /** Things everyone should be told about, for pop-up toasts. */
 export interface GameEvent {
-  type: 'ELIMINATED' | 'TRAP' | 'BLOCKED' | 'MATCH_ENDED';
+  type: 'ELIMINATED' | 'TRAP' | 'BLOCKED' | 'OBJECTIVE' | 'ESCAPED' | 'MATCH_ENDED';
   playerId: string;
+  /** The Killer or Trap card involved. */
+  cardId?: string;
+  objective?: ObjectiveKey;
+}
+
+/** Cards only the choosing player may see. */
+export interface Choice {
+  playerId: string;
+  kind: 'VIEW' | 'EXPLORE' | 'FLOODLIGHT' | 'SEARCH_DEAD' | 'SALVAGE';
+  cards: Card[];
+  /** Explore: the sixth objective piece was just played. */
+  completing?: boolean;
+  /** Search the Dead: whose pile is being searched. */
+  targetPlayerId?: string;
 }
 
 /** Held by whoever runs the game: the host now, a server later. */
@@ -86,6 +102,7 @@ export interface SecretState {
   removed: Card[];
   outcomes: Record<string, Outcome>;
   heavySaves: number;
+  choice: Choice | null;
 }
 
 /** Each player can read only their own entry. */
@@ -99,7 +116,7 @@ export interface GameState {
 
 /** Every move is a request that the game runner checks before applying. */
 export type MoveRequest =
-  | { type: 'PLAY_CARD'; playerId: string; cardId: string; targetPlayerId?: string }
+  | { type: 'PLAY_CARD'; playerId: string; cardId: string; targetPlayerId?: string; look?: 'CORPSE' | 'DISCARD' | 'DECK' }
   | { type: 'PLAY_KEYS'; playerId: string; cardIds: [string, string] }
   | { type: 'DRAW'; playerId: string }
   | { type: 'CHOOSE'; playerId: string; cardIds: string[] };

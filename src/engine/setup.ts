@@ -31,11 +31,12 @@ export function createMatch(seats: readonly Seat[], random: Random = secureRando
       forcedNextPlayerId: null,
       objectives: { TRAP: 0, RADIO: 0, CAR: 0 },
       lastRound: false,
+      choosingPlayerId: null,
       drawDeckCount: drawDeck.length,
       discardCount: 0,
       log: ['The match begins.'],
     },
-    secret: { drawDeck, discardPile: [], corpsePiles: {}, removed: [], outcomes: {}, heavySaves: 0 },
+    secret: { drawDeck, discardPile: [], corpsePiles: {}, removed: [], outcomes: {}, heavySaves: 0, choice: null },
     hands,
   };
 }

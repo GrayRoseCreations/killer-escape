@@ -1,6 +1,7 @@
 // The single entry point for moves. The host runs it now; a server can run it later.
 import { secureRandom, type Random } from '../data/cards';
 import type { GameEvent, GameState, MoveRequest } from '../types/game';
+import { choose, escape, playCard, playKeys, RuleError } from './actions';
 import { findPlayer, log, resolveDraws, type Context } from './draw';
 
 export type MoveResult =
@@ -56,11 +57,38 @@ export function applyMove(
   if (findPlayer(current, move.playerId).status !== 'ALIVE') {
     return { ok: false, error: 'You are out of the match.' };
   }
-  if (move.type !== 'DRAW') return { ok: false, error: 'That move is not built yet.' };
-
   const ctx: Context = { state: structuredClone(current), events: [], random };
-  resolveDraws(ctx, move.playerId, 1, 'TURN');
-  advanceTurn(ctx);
+  try {
+    if (perform(ctx, move)) endTurn(ctx);
+  } catch (error) {
+    if (error instanceof RuleError) return { ok: false, error: error.message };
+    throw error;
+  }
   syncCounts(ctx.state);
   return { ok: true, state: ctx.state, events: ctx.events };
+}
+
+/** Carries out a move and reports whether it ended the turn. */
+function perform(ctx: Context, move: MoveRequest): boolean {
+  if (ctx.state.secret.choice && move.type !== 'CHOOSE') throw new RuleError('Finish your choice first.');
+  switch (move.type) {
+    case 'DRAW':
+      resolveDraws(ctx, move.playerId, 1, 'TURN');
+      return true;
+    case 'PLAY_CARD':
+      return playCard(ctx, move);
+    case 'PLAY_KEYS':
+      return playKeys(ctx, move.playerId, move.cardIds);
+    case 'CHOOSE':
+      return choose(ctx, move.playerId, move.cardIds);
+  }
+}
+
+/** In the Last Round, anyone still alive after their turn has survived. */
+function endTurn(ctx: Context): void {
+  const { turnPlayerId, lastRound } = ctx.state.public;
+  if (lastRound && findPlayer(ctx.state, turnPlayerId).status === 'ALIVE') {
+    escape(ctx, turnPlayerId, 'ESCAPED_GOAL');
+  }
+  advanceTurn(ctx);
 }

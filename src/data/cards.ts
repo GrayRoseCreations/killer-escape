@@ -93,9 +93,8 @@ export function dealMatch(
   );
   const hands: Hands = {};
   for (const id of playerIds) hands[id] = safe.splice(0, HAND_SIZE);
-  const drawDeck = shuffle(
-    [...safe, ...copies('TRAP', cardDef('TRAP').count), ...copies('KILLER', n)],
-    random,
-  );
+  // Each match uses a random set of the 8 Killers. The number picks the picture.
+  const killers = shuffle(copies('KILLER', MAX_PLAYERS), random).slice(0, n);
+  const drawDeck = shuffle([...safe, ...copies('TRAP', cardDef('TRAP').count), ...killers], random);
   return { hands, drawDeck };
 }
