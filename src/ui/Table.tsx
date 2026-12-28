@@ -157,7 +157,7 @@ function PlayModal({ state, card, settings, onPlay, onClose }: {
   );
 }
 
-export function Table({ state, toasts, error, settings, botTurn, onPlay, onSkip, onDismiss, onLeave, onSettings }: {
+export function Table({ state, toasts, error, settings, botTurn, onPlay, onSkip, onDismiss, onLeave }: {
   state: GameState;
   toasts: Toast[];
   error: string;
@@ -167,7 +167,6 @@ export function Table({ state, toasts, error, settings, botTurn, onPlay, onSkip,
   onSkip: () => void;
   onDismiss: () => void;
   onLeave: () => void;
-  onSettings: () => void;
 }) {
   const pub = state.public;
   const n = pub.players.length;
@@ -208,7 +207,7 @@ export function Table({ state, toasts, error, settings, botTurn, onPlay, onSkip,
       <header className="bar">
         <button className="ghost" onClick={onLeave}>Leave</button>
         <span>{pub.status === 'ENDED' ? 'Match over' : myTurn ? 'Your turn' : `${current.name}'s turn`}{pub.turnDirection === -1 ? ' ↺' : ' ↻'}</span>
-        <button className="ghost" onClick={onSettings}>Settings</button>
+        <span className="spacer" />
       </header>
       {pub.lastRound && pub.status === 'PLAYING' && <p className="banner">Last Round: one turn each to survive.</p>}
 

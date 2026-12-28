@@ -24,7 +24,6 @@ export default function App() {
           onSkip={() => match.skip('Skipped by host', 'none')}
           onDismiss={match.dismiss}
           onLeave={match.leave}
-          onSettings={openSettings}
         />
       ) : (
         <Lobby settings={settings} change={change} onStart={match.start} onSettings={openSettings} />

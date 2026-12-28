@@ -125,6 +125,7 @@ export function RecordsPanel({ onClose }: { onClose: () => void }) {
 
 export function SuggestPanel({ onClose }: { onClose: () => void }) {
   const [text, setText] = useState('');
+  const [topic, setTopic] = useState('killer-escape');
   const [note, setNote] = useState('');
   const [sentAt, setSentAt] = useState(0);
   const ready = reportsConnected() && signedIn();
@@ -136,7 +137,7 @@ export function SuggestPanel({ onClose }: { onClose: () => void }) {
         method: 'POST',
         mode: 'no-cors',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ type: 'SUGGESTION', idToken, text: text.trim(), appVersion: APP_VERSION }),
+        body: JSON.stringify({ type: 'SUGGESTION', game: topic, idToken, text: text.trim(), appVersion: APP_VERSION }),
       });
       setSentAt(Date.now());
       setText('');
@@ -148,6 +149,13 @@ export function SuggestPanel({ onClose }: { onClose: () => void }) {
   return (
     <Modal title="Suggestion" onClose={onClose}>
       {!ready && <p>{reportsConnected() ? 'Sign in from Settings to send a suggestion.' : 'Suggestions are not connected yet.'}</p>}
+      <label className="row">About
+        <select value={topic} onChange={(e) => setTopic(e.target.value)} disabled={!ready}>
+          <option value="killer-escape">Killer Escape</option>
+          <option value="summoning-circles">Summoning Circles</option>
+          <option value="general">General suggestion</option>
+        </select>
+      </label>
       <textarea maxLength={2000} rows={5} value={text} onChange={(e) => setText(e.target.value)} disabled={!ready} />
       <div className="buttons"><button onClick={send} disabled={!ready || !text.trim()}>Send</button></div>
       {note && <p>{note}</p>}

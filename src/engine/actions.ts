@@ -80,6 +80,7 @@ function playObjective(ctx: Context, playerId: string, card: Card, key: Objectiv
   ctx.state.secret.removed.push(card);
   pub.objectives[key] += 1;
   const completing = pub.objectives[key] === GOAL_SIZE;
+  log(ctx, `${{ TRAP: 'Build a Trap', RADIO: 'Repair Radio', CAR: 'Repair Car' }[key]} is at ${pub.objectives[key]} of ${GOAL_SIZE}.`);
   if (completing) {
     pub.lastRound = true;
     log(ctx, 'Objective complete! The Last Round begins.');
