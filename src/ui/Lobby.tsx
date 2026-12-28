@@ -18,6 +18,7 @@ export function Lobby({ settings, change, onStart, onSettings }: {
   const close = () => setPanel(null);
   return (
     <div className="lobby">
+      <nav className="hub-link"><a className="button ghost" href="https://grayrosecreations.github.io/game-hub/">Game Hub</a></nav>
       <header>
         <Art name="killer_1" size="4rem" />
         <h1>KILLER ESCAPE</h1>

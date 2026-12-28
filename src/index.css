@@ -17,7 +17,8 @@ h1, h2, h3 { font-family: Oswald, Impact, system-ui, sans-serif; letter-spacing:
 button, input, textarea, select { font: inherit; color: inherit; }
 button { background: var(--button); color: #fff; border: 1px solid transparent; border-radius: 0.5rem; padding: 0.55rem 0.9rem; cursor: pointer; }
 button:disabled { opacity: 0.45; cursor: default; }
-button.ghost { background: transparent; color: var(--text); border-color: var(--line); }
+a.button { display: inline-block; border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.55rem 0.9rem; text-decoration: none; }
+a.button.ghost, button.ghost { background: transparent; color: var(--text); border-color: var(--line); }
 input:not([type]), textarea, select { background: var(--bg); border: 1px solid var(--line); border-radius: 0.4rem; padding: 0.35rem 0.5rem; min-width: 0; }
 textarea { width: 100%; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -36,6 +37,7 @@ textarea { width: 100%; }
 .reduced-motion .art img + img { display: none; }
 
 .lobby { text-align: center; }
+.hub-link { text-align: left; }
 .lobby h1 { font-size: 2.4rem; }
 .seats { list-style: none; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; }
 .seats li { display: flex; flex-direction: column; gap: 0.3rem; align-items: center; border: 1px dashed var(--line); border-radius: 0.6rem; padding: 0.5rem; }
