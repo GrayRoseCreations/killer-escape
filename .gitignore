@@ -5,3 +5,4 @@ dist/
 !.env.example
 .firebase/
 firebase-debug.log
+incoming/
