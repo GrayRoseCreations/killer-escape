@@ -42,6 +42,53 @@
           }
         }
       }
+    },
+    "games": {
+      "$game": {
+        "publicLobbies": {
+          ".read": "auth != null",
+          "$key": {
+            ".write": "auth != null && (data.exists() ? data.child('hostUid').val() === auth.uid : root.child('games').child($game).child('rooms').child($key).child('hostUid').val() === auth.uid)",
+            ".validate": "newData.hasChildren(['hostUid', 'hostName', 'players', 'updated']) && newData.child('hostUid').val() === auth.uid && newData.child('hostName').isString() && newData.child('hostName').val().length <= 24"
+          }
+        },
+        "rooms": {
+          "$key": {
+            "hostUid": {
+              ".read": "auth != null",
+              ".write": "auth != null && $game.matches(/^[a-z-]+$/) && $game.length <= 40 && $key.matches(/^[A-Z0-9-]+$/) && $key.length <= 12 && ((!data.exists() && newData.val() === auth.uid) || (data.val() === auth.uid && !newData.exists()))"
+            },
+            "info": {
+              ".read": "auth != null",
+              ".write": "auth != null && root.child('games').child($game).child('rooms').child($key).child('hostUid').val() === auth.uid",
+              ".validate": "newData.isString() && newData.val().length < 2000"
+            },
+            "members": {
+              ".read": "auth != null && root.child('games').child($game).child('rooms').child($key).child('hostUid').val() === auth.uid",
+              ".write": "auth != null && root.child('games').child($game).child('rooms').child($key).child('hostUid').val() === auth.uid",
+              "$uid": {
+                ".write": "auth != null && auth.uid === $uid && (!newData.exists() || root.child('games').child($game).child('rooms').child($key).child('hostUid').exists())",
+                ".validate": "newData.child('name').isString() && newData.child('name').val().length <= 24"
+              }
+            },
+            "views": {
+              ".write": "auth != null && root.child('games').child($game).child('rooms').child($key).child('hostUid').val() === auth.uid",
+              "$uid": {
+                ".read": "auth != null && auth.uid === $uid",
+                ".validate": "newData.isString() && newData.val().length < 200000"
+              }
+            },
+            "moves": {
+              ".read": "auth != null && root.child('games').child($game).child('rooms').child($key).child('hostUid').val() === auth.uid",
+              ".write": "auth != null && root.child('games').child($game).child('rooms').child($key).child('hostUid').val() === auth.uid",
+              "$uid": {
+                ".write": "auth != null && auth.uid === $uid && (!newData.exists() || root.child('games').child($game).child('rooms').child($key).child('hostUid').exists())",
+                ".validate": "newData.isString() && newData.val().length < 4000"
+              }
+            }
+          }
+        }
+      }
     }
   }
 }
