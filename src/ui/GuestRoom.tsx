@@ -49,6 +49,7 @@ export function GuestRoom({ settings, change, roomKey, uid, onExit, onSettings }
         toasts={toasts}
         error={view.error}
         settings={settings}
+        change={change}
         botTurn={false}
         onPlay={(move) => void sendMove(roomKey, uid, move)}
         onSkip={() => {}}

@@ -40,8 +40,11 @@ export function SettingsPanel({ settings, change, onClose }: { settings: Setting
       <label className="row">Page background
         <input type="color" value={settings.background} onChange={(e) => change({ background: e.target.value })} />
       </label>
-      <label className="row">Sound volume
+      <label className="row">Sound effects volume
         <input type="range" min={0} max={1} step={0.1} value={settings.volume} onChange={(e) => change({ volume: Number(e.target.value) })} />
+      </label>
+      <label className="row">Music volume
+        <input type="range" min={0} max={1} step={0.1} value={settings.musicVolume} onChange={(e) => change({ musicVolume: Number(e.target.value) })} />
       </label>
       {toggle('muted', 'Mute all sound')}
       {toggle('reducedMotion', 'Reduced motion')}

@@ -46,7 +46,6 @@ textarea { width: 100%; }
 .start { width: 100%; font-size: 1.15rem; padding: 0.8rem; }
 
 .bar { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; font-weight: 700; }
-.bar .spacer { width: 3.5rem; }
 .bar button { font-size: 0.85rem; padding: 0.3rem 0.6rem; }
 .banner { background: var(--button); color: #fff; text-align: center; border-radius: 0.5rem; padding: 0.4rem; }
 

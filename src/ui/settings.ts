@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { setVolumes } from '../audio/engine';
 
 export interface Settings {
   name: string;
@@ -6,6 +7,7 @@ export interface Settings {
   fontColor: string;
   background: string;
   volume: number;
+  musicVolume: number;
   muted: boolean;
   reducedMotion: boolean;
   highContrast: boolean;
@@ -21,6 +23,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fontColor: '#e8eef4',
   background: '#0f1419',
   volume: 0.5,
+  musicVolume: 0.5,
   muted: false,
   reducedMotion: false,
   highContrast: false,
@@ -52,6 +55,8 @@ export function useSettings() {
     root.style.fontSize = `${settings.fontSize}px`;
     root.style.setProperty('--text', settings.fontColor);
     root.style.setProperty('--bg', settings.background);
+    // Halfway on the slider is the normal volume.
+    setVolumes({ effects: settings.muted ? 0 : settings.volume * 2, music: settings.muted ? 0 : settings.musicVolume * 2 });
     root.classList.toggle('reduced-motion', settings.reducedMotion);
     root.classList.toggle('high-contrast', settings.highContrast);
   }, [settings]);

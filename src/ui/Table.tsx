@@ -1,12 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
+import { play, type Sounds } from '../audio/sounds';
+import { useMatchMusic } from '../audio/useMatchMusic';
 import { cardDef } from '../data/cards';
 import { isPair, NO_DRAW_CARDS } from '../engine/actions';
 import type { Card, GameState, MoveRequest, ObjectiveKey, PublicPlayer } from '../types/game';
 import { Art, artName, GoalArt } from './Art';
 import { CardFace, Modal } from './Common';
-import type { Settings } from './settings';
-import { beep } from './sound';
+import type { ChangeSettings, Settings } from './settings';
 import type { Toast } from './useMatch';
+import { useTableSounds } from './useTableSounds';
+
+const TOAST_SOUNDS = {
+  ELIMINATED: 'eliminated', TRAP: 'trap', BLOCKED: 'blocked', OBJECTIVE: 'goal', ESCAPED: 'escaped', MATCH_ENDED: 'tap'
+} as const satisfies Record<Toast['type'], keyof Sounds>;
 
 const GOALS: [ObjectiveKey, string, string][] = [
   ['TRAP', 'Trap', 'At 4: Traps are removed'],
@@ -32,10 +38,9 @@ function Plaque({ player, turn, style }: { player: PublicPlayer; turn: boolean; 
   );
 }
 
-function ToastView({ toast, settings, onDone }: { toast: Toast; settings: Settings; onDone: () => void }) {
+function ToastView({ toast, onDone }: { toast: Toast; onDone: () => void }) {
   useEffect(() => {
-    const good = toast.type === 'OBJECTIVE' || toast.type === 'ESCAPED';
-    beep(good ? 'GOOD' : toast.type === 'ELIMINATED' ? 'BAD' : 'WARN', settings.muted ? 0 : settings.volume);
+    play(TOAST_SOUNDS[toast.type]);
     const timer = setTimeout(onDone, 2600);
     return () => clearTimeout(timer);
   }, [toast.key]);
@@ -158,12 +163,13 @@ function PlayModal({ state, myId, card, settings, onPlay, onClose }: {
   );
 }
 
-export function Table({ state, myId, toasts, error, settings, botTurn, onPlay, onSkip, onDismiss, onLeave }: {
+export function Table({ state, myId, toasts, error, settings, change, botTurn, onPlay, onSkip, onDismiss, onLeave }: {
   state: GameState;
   myId: string;
   toasts: Toast[];
   error: string;
   settings: Settings;
+  change: ChangeSettings;
   botTurn: boolean;
   onPlay: (move: MoveRequest) => void;
   onSkip: () => void;
@@ -181,6 +187,9 @@ export function Table({ state, myId, toasts, error, settings, botTurn, onPlay, o
   const [open, setOpen] = useState<Card | null>(null);
   const [stuck, setStuck] = useState(false);
   const logBox = useRef<HTMLOListElement>(null);
+
+  useMatchMusic();
+  useTableSounds(pub, myId);
 
   useEffect(() => {
     if (settings.autoScrollLog && logBox.current) logBox.current.scrollTop = logBox.current.scrollHeight;
@@ -209,7 +218,7 @@ export function Table({ state, myId, toasts, error, settings, botTurn, onPlay, o
       <header className="bar">
         <button className="ghost" onClick={onLeave}>Leave</button>
         <span>{pub.status === 'ENDED' ? 'Match over' : myTurn ? 'Your turn' : `${current.name}'s turn`}{pub.turnDirection === -1 ? ' ↺' : ' ↻'}</span>
-        <span className="spacer" />
+        <button className="ghost" aria-pressed={!settings.muted} onClick={() => change({ muted: !settings.muted })}>{settings.muted ? 'Sound off' : 'Sound on'}</button>
       </header>
       {pub.lastRound && pub.status === 'PLAYING' && <p className="banner">Last Round: one turn each to survive.</p>}
 
@@ -274,7 +283,7 @@ export function Table({ state, myId, toasts, error, settings, botTurn, onPlay, o
       {toasts.length === 0 && state.secret.choice?.playerId === myId && (
         <ChoiceModal state={state} onPick={(cardIds) => onPlay({ type: 'CHOOSE', playerId: myId, cardIds })} />
       )}
-      {toasts[0] && <ToastView key={toasts[0].key} toast={toasts[0]} settings={settings} onDone={onDismiss} />}
+      {toasts[0] && <ToastView key={toasts[0].key} toast={toasts[0]} onDone={onDismiss} />}
     </div>
   );
 }

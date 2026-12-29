@@ -98,6 +98,7 @@ export function HostRoom({ settings, change, roomKey, uid, onExit, onSettings }:
         toasts={match.toasts}
         error={match.error}
         settings={settings}
+        change={change}
         botTurn={match.botTurn}
         onPlay={match.play}
         onSkip={() => match.skip('Skipped by host', 'none')}
