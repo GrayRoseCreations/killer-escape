@@ -39,7 +39,8 @@ jobs:
           VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
           VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
           VITE_FEEDBACK_WEBHOOK_URL: ${{ secrets.VITE_FEEDBACK_WEBHOOK_URL }}
-          VITE_ERROR_WEBHOOK_URL: ${{ secrets.VITE_ERROR_WEBHOOK_URL }}
+          # Public address of the reports sheet's script. Every game reads it from connect.json.
+          VITE_ERROR_WEBHOOK_URL: https://script.google.com/macros/s/AKfycbz9suV_hjx6DwwWPKaUPgp1JwN8aE7-cMofyhMEkpeXs8TwNRtiK9uiUdNl040-1CCTLw/exec
 
       # Every game on the Game Hub uses this Firebase project. These are its public web settings, which are
       # already in the built page. Access is controlled by database.rules.json.
