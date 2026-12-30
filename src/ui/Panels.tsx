@@ -156,6 +156,10 @@ export function SuggestPanel({ onClose }: { onClose: () => void }) {
         <select value={topic} onChange={(e) => setTopic(e.target.value)} disabled={!ready}>
           <option value="killer-escape">Killer Escape</option>
           <option value="summoning-circles">Summoning Circles</option>
+          <option value="battle-of-the-bards">Battle of the Bards</option>
+          <option value="wizards-gamble">Wizard's Gamble</option>
+          <option value="zoomies-simulator">Zoomies Simulator</option>
+          <option value="beware-the-pungeon">Beware the Pungeon</option>
           <option value="general">General suggestion</option>
         </select>
       </label>
