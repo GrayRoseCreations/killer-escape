@@ -136,11 +136,13 @@ export function SuggestPanel({ onClose }: { onClose: () => void }) {
     if (Date.now() - sentAt < 60000) return setNote('Please wait a minute between suggestions.');
     try {
       const idToken = await auth!.currentUser!.getIdToken();
+      // The sheet's script does not know this newer game. A formula in the sheet copies these to its own tab.
+      const about = topic === 'scorchsworn' ? { game: 'general', text: `[Scorchsworn] ${text.trim()}` } : { game: topic, text: text.trim() };
       await fetch(import.meta.env.VITE_ERROR_WEBHOOK_URL, {
         method: 'POST',
         mode: 'no-cors',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ type: 'SUGGESTION', game: topic, idToken, text: text.trim(), appVersion: APP_VERSION }),
+        body: JSON.stringify({ type: 'SUGGESTION', ...about, idToken, appVersion: APP_VERSION }),
       });
       setSentAt(Date.now());
       setText('');
@@ -159,11 +161,12 @@ export function SuggestPanel({ onClose }: { onClose: () => void }) {
           <option value="battle-of-the-bards">Battle of the Bards</option>
           <option value="wizards-gamble">Wizard's Gamble</option>
           <option value="zoomies-simulator">Zoomies Simulator</option>
+          <option value="scorchsworn">Scorchsworn</option>
           <option value="beware-the-pungeon">Beware the Pungeon</option>
           <option value="general">General suggestion</option>
         </select>
       </label>
-      <textarea maxLength={2000} rows={5} value={text} onChange={(e) => setText(e.target.value)} disabled={!ready} />
+      <textarea maxLength={1980} rows={5} value={text} onChange={(e) => setText(e.target.value)} disabled={!ready} />
       <div className="buttons"><button onClick={send} disabled={!ready || !text.trim()}>Send</button></div>
       {note && <p>{note}</p>}
     </Modal>
