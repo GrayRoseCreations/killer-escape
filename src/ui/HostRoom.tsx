@@ -95,6 +95,7 @@ export function HostRoom({ settings, change, roomKey, uid, onExit, onSettings }:
       <Table
         state={match.state}
         myId={uid}
+        isHost
         toasts={match.toasts}
         error={match.error}
         settings={settings}

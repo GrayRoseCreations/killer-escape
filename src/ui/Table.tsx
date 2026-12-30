@@ -8,6 +8,7 @@ import { Art, artName, GoalArt } from './Art';
 import { CardFace, Modal } from './Common';
 import type { ChangeSettings, Settings } from './settings';
 import type { Toast } from './useMatch';
+import { useStats } from './useStats';
 import { useTableSounds } from './useTableSounds';
 
 const TOAST_SOUNDS = {
@@ -163,9 +164,11 @@ function PlayModal({ state, myId, card, settings, onPlay, onClose }: {
   );
 }
 
-export function Table({ state, myId, toasts, error, settings, change, botTurn, onPlay, onSkip, onDismiss, onLeave }: {
+export function Table({ state, myId, isHost = false, toasts, error, settings, change, botTurn, onPlay, onSkip, onDismiss, onLeave }: {
   state: GameState;
   myId: string;
+  /** True where the rules run. Bots are counted there. */
+  isHost?: boolean;
   toasts: Toast[];
   error: string;
   settings: Settings;
@@ -189,6 +192,7 @@ export function Table({ state, myId, toasts, error, settings, change, botTurn, o
   const logBox = useRef<HTMLOListElement>(null);
 
   useMatchMusic();
+  useStats(state, myId, isHost);
   useTableSounds(pub, myId);
 
   useEffect(() => {
